@@ -45,6 +45,16 @@ public record CastSkillPayload(String skillId) implements CustomPacketPayload {
             long gameTime = serverPlayer.level().getGameTime();
             boolean alreadyActive = data.isSkillActive(skill.getId(), gameTime);
             if (alreadyActive) {
+                if (com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.SURGE.equals(skill.getId())
+                        || com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.SUMMON_SWORD.equals(skill.getId())
+                        || com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.BERSERK.equals(skill.getId())) {
+                    int remActive = data.getRemainingActiveTicks(skill.getId(), gameTime);
+                    serverPlayer.displayClientMessage(
+                            Component.literal("Already active (" + String.format("%.1fs", remActive / 20.0f) + " left)"),
+                            true
+                    );
+                    return;
+                }
                 if (SkillRegistry.isOnRecastDelay(skill.getId(), serverPlayer.getUUID(), gameTime)) {
                     int remDelay = SkillRegistry.getRemainingRecastDelayTicks(skill.getId(), serverPlayer.getUUID(), gameTime);
                     serverPlayer.displayClientMessage(
@@ -64,9 +74,12 @@ public record CastSkillPayload(String skillId) implements CustomPacketPayload {
             int skillLevel = Math.max(1, data.getSkillLevel(skill.getId()));
             if (skill.cast(serverPlayer, data, skillLevel)) {
                 // Healer Heal starts cooldown only on successful teammate heal;
-                // Archer Leap starts its 1m cooldown when its 2m active window ends.
+                // Archer Leap & Swordsman duration skills start cooldown when their active window ends.
                 if (!SkillRegistry.HEALER_HEAL.equals(skill.getId())
-                        && !SkillRegistry.ARCHER_LEAP.equals(skill.getId())) {
+                        && !SkillRegistry.ARCHER_LEAP.equals(skill.getId())
+                        && !com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.SURGE.equals(skill.getId())
+                        && !com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.SUMMON_SWORD.equals(skill.getId())
+                        && !com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.BERSERK.equals(skill.getId())) {
                     int cdTicks = skill.getCooldownTicksForLevel(skillLevel);
                     if (cdTicks > 0) {
                         data.startCooldown(skill.getId(), gameTime, cdTicks);

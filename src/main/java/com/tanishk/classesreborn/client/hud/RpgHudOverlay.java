@@ -1,8 +1,11 @@
 package com.tanishk.classesreborn.client.hud;
 
+import com.tanishk.classesreborn.client.ClientSetup;
 import com.tanishk.classesreborn.client.gui.RpgUi;
 import com.tanishk.classesreborn.rpg.PlayerRpgData;
 import com.tanishk.classesreborn.rpg.RpgClass;
+import com.tanishk.classesreborn.rpg.skill.Skill;
+import com.tanishk.classesreborn.rpg.skill.SkillRegistry;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -123,5 +126,73 @@ public class RpgHudOverlay implements LayeredDraw.Layer {
             int alpha = (int) (255 * pulse);
             g.drawString(font, spText, cx, cy - 2, (alpha << 24) | 0x55DD55, true);
         }
+
+        // ---- Plain-text active skills & cooldowns below the existing HUD (no background) ----
+        renderActiveSkillCooldowns(g, font, mc, data, x, y + h + 6);
+    }
+
+    private static void renderActiveSkillCooldowns(
+            GuiGraphics g,
+            Font font,
+            Minecraft mc,
+            PlayerRpgData data,
+            int x,
+            int startY
+    ) {
+        if (mc.level == null) return;
+        long gameTime = mc.level.getGameTime();
+
+        int lineY = startY;
+        for (int slot = 0; slot < PlayerRpgData.MAX_ACTIVE_SLOTS; slot++) {
+            String skillId = SkillRegistry.getActiveSlotSkillId(data, slot);
+            if (skillId == null) continue;
+
+            Skill skill = SkillRegistry.get(skillId);
+            if (skill == null) continue;
+
+            int skillLevel = Math.max(1, data.getSkillLevel(skillId));
+            int totalCdTicks = skill.getCooldownTicksForLevel(skillLevel);
+            int activeTicks = data.getRemainingActiveTicks(skillId, gameTime);
+            int remTicks = data.getRemainingCooldownTicks(skillId, gameTime);
+            String keyLabel = "[" + getSlotKeyName(slot) + "] ";
+            String name = skill.getDisplayName().getString();
+
+            String line;
+            int color;
+            if (activeTicks > 0) {
+                line = keyLabel + name + ": Active (" + formatDuration(activeTicks) + ")";
+                color = 0xFFFFD700;
+            } else if (totalCdTicks <= 0) {
+                line = keyLabel + name + ": Ready (No CD)";
+                color = 0xFF55FF55;
+            } else if (remTicks <= 0) {
+                line = keyLabel + name + ": Ready (CD " + formatDuration(totalCdTicks) + ")";
+                color = 0xFF55FF55;
+            } else {
+                line = keyLabel + name + ": " + formatDuration(remTicks) + " / " + formatDuration(totalCdTicks);
+                color = 0xFFFF6655;
+            }
+
+            g.drawString(font, line, x, lineY, color, true);
+            lineY += 11;
+        }
+    }
+
+    private static String getSlotKeyName(int slot) {
+        return switch (slot) {
+            case 0 -> ClientSetup.CAST_SKILL_KEY.getTranslatedKeyMessage().getString();
+            case 1 -> ClientSetup.CAST_SLOT_2_KEY.getTranslatedKeyMessage().getString();
+            default -> ClientSetup.CAST_SLOT_3_KEY.getTranslatedKeyMessage().getString();
+        };
+    }
+
+    private static String formatDuration(int ticks) {
+        int totalSeconds = Math.max(0, (ticks + 19) / 20);
+        int mins = totalSeconds / 60;
+        int secs = totalSeconds % 60;
+        if (mins > 0) {
+            return mins + ":" + (secs < 10 ? "0" + secs : secs);
+        }
+        return secs + "s";
     }
 }

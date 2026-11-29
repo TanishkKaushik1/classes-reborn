@@ -21,7 +21,9 @@ public record SyncRpgDataPayload(
         List<String> unlockedSkills,
         Map<String, Integer> skillLevels,
         List<String> activeSkillSlots,
-        Map<String, Integer> allocatedStats
+        Map<String, Integer> allocatedStats,
+        Map<String, Long> skillCooldownEndTicks,
+        Map<String, Long> activeSkillEndTicks
 ) implements CustomPacketPayload {
 
     public static final Type<SyncRpgDataPayload> TYPE =
@@ -41,6 +43,8 @@ public record SyncRpgDataPayload(
                         buf.writeMap(p.skillLevels, FriendlyByteBuf::writeUtf, FriendlyByteBuf::writeVarInt);
                         buf.writeCollection(normalizeSlots(p.activeSkillSlots), FriendlyByteBuf::writeUtf);
                         buf.writeMap(p.allocatedStats, FriendlyByteBuf::writeUtf, FriendlyByteBuf::writeVarInt);
+                        buf.writeMap(p.skillCooldownEndTicks, FriendlyByteBuf::writeUtf, FriendlyByteBuf::writeVarLong);
+                        buf.writeMap(p.activeSkillEndTicks, FriendlyByteBuf::writeUtf, FriendlyByteBuf::writeVarLong);
                     },
                     buf -> new SyncRpgDataPayload(
                             buf.readUtf(32),
@@ -53,7 +57,9 @@ public record SyncRpgDataPayload(
                             buf.readCollection(ArrayList::new, FriendlyByteBuf::readUtf),
                             buf.readMap(LinkedHashMap::new, FriendlyByteBuf::readUtf, FriendlyByteBuf::readVarInt),
                             normalizeSlots(buf.readCollection(ArrayList::new, FriendlyByteBuf::readUtf)),
-                            buf.readMap(LinkedHashMap::new, FriendlyByteBuf::readUtf, FriendlyByteBuf::readVarInt)
+                            buf.readMap(LinkedHashMap::new, FriendlyByteBuf::readUtf, FriendlyByteBuf::readVarInt),
+                            buf.readMap(LinkedHashMap::new, FriendlyByteBuf::readUtf, FriendlyByteBuf::readVarLong),
+                            buf.readMap(LinkedHashMap::new, FriendlyByteBuf::readUtf, FriendlyByteBuf::readVarLong)
                     )
             );
 
@@ -95,7 +101,9 @@ public record SyncRpgDataPayload(
                 new ArrayList<>(data.getUnlockedSkills()),
                 levels,
                 normalizeSlots(data.getActiveSkillSlots()),
-                stats
+                stats,
+                new LinkedHashMap<>(data.getAllCooldownEndTicks()),
+                new LinkedHashMap<>(data.getAllActiveWindowEndTicks())
         );
     }
 
@@ -144,6 +152,8 @@ public record SyncRpgDataPayload(
                 }
             }
             updated.setStatPoints(payload.statPoints);
+            updated.setCooldownEndTicks(payload.skillCooldownEndTicks);
+            updated.setActiveWindowEndTicks(payload.activeSkillEndTicks);
 
             PlayerRpgData.get(player).copyFrom(updated);
         });

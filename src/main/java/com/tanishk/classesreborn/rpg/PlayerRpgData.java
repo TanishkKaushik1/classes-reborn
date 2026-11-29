@@ -204,6 +204,17 @@ public class PlayerRpgData {
     public void clearActiveWindow(String skillId) {
         activeSkillUntilTick.remove(skillId);
     }
+
+    public Map<String, Long> getAllActiveWindowEndTicks() {
+        return Collections.unmodifiableMap(activeSkillUntilTick);
+    }
+
+    public void setActiveWindowEndTicks(Map<String, Long> ticks) {
+        activeSkillUntilTick.clear();
+        if (ticks != null) {
+            activeSkillUntilTick.putAll(ticks);
+        }
+    }
     public int resetAllocatedStats() {
         int refunded = 0;
         for (StatType type : StatType.values()) {
@@ -385,6 +396,17 @@ public class PlayerRpgData {
 
     public void startCooldown(String skillId, long currentGameTime, int durationTicks) {
         skillCooldownEndTick.put(skillId, currentGameTime + Math.max(1, durationTicks));
+    }
+
+    public Map<String, Long> getAllCooldownEndTicks() {
+        return Collections.unmodifiableMap(skillCooldownEndTick);
+    }
+
+    public void setCooldownEndTicks(Map<String, Long> ticks) {
+        skillCooldownEndTick.clear();
+        if (ticks != null) {
+            skillCooldownEndTick.putAll(ticks);
+        }
     }
 
     public void copyFrom(PlayerRpgData other) {
