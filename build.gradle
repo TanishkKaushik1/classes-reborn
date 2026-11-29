@@ -28,6 +28,11 @@ sourceSets.main.resources {
 
 repositories {
     // Add here additional repositories if required by some of the dependencies below.
+    mavenCentral()
+    maven {
+        name = "RedlanceMinecraft"
+        url = uri("https://repo.redlance.org/public")
+    }
 }
 
 base {
@@ -116,27 +121,28 @@ configurations {
 }
 
 dependencies {
-    // Example optional mod dependency with JEI
-    // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime
-    // compileOnly "mezz.jei:jei-${mc_version}-common-api:${jei_version}"
-    // compileOnly "mezz.jei:jei-${mc_version}-neoforge-api:${jei_version}"
-    // We add the full version to localRuntime, not runtimeOnly, so that we do not publish a dependency on it
-    // localRuntime "mezz.jei:jei-${mc_version}-neoforge:${jei_version}"
-
-    // Example mod dependency using a mod jar from ./libs with a flat dir repository
-    // This maps to ./libs/coolmod-${mc_version}-${coolmod_version}.jar
-    // The group id is ignored when searching -- in this case, it is "blank"
-    // implementation "blank:coolmod-${mc_version}:${coolmod_version}"
-
-    // Example mod dependency using a file as dependency
-    // implementation files("libs/coolmod-${mc_version}-${coolmod_version}.jar")
-
-    // Example project dependency using a sister or child project:
-    // implementation project(":myproject")
-
-    // For more info:
-    // http://www.gradle.org/docs/current/userguide/artifact_dependencies_tutorial.html
-    // http://www.gradle.org/docs/current/userguide/dependency_management.html
+    // Player Animation Library (ZigyTheBird) - plays Blockbench animations on the player.
+    // Minecraft/NeoForge already ship (and strictly pin) these libraries, so PAL must not pull its own copies.
+    implementation("com.zigythebird.playeranim:PlayerAnimationLibNeo:${pal_version}") {
+        exclude group: 'com.google.code.gson'
+        exclude group: 'com.google.guava'
+        exclude group: 'com.google.code.findbugs'
+        exclude group: 'org.slf4j'
+        exclude group: 'it.unimi.dsi'
+        exclude group: 'io.netty'
+        exclude group: 'org.joml'
+        exclude group: 'org.jetbrains'
+        exclude group: 'org.apache.logging.log4j'
+        exclude group: 'org.apache.commons'
+        exclude group: 'commons-io'
+        exclude group: 'commons-codec'
+        exclude group: 'com.mojang'
+        exclude group: 'org.lwjgl'
+        exclude group: 'org.ow2.asm'
+        exclude group: 'net.java.dev.jna'
+        exclude group: 'com.ibm.icu'
+        exclude group: 'net.neoforged'
+    }
 }
 
 // This block of code expands all declared replace properties in the specified resource targets.
@@ -171,8 +177,8 @@ def isArm64 = currentArch.contains('aarch64') || currentArch.contains('arm64')
 def rustPlatform = currentOs.contains('win')
         ? ('windows-' + (currentArch.contains('64') ? 'x86_64' : 'x86'))
         : (currentOs.contains('mac')
-                ? (isArm64 ? 'macos-aarch64' : 'macos-x86_64')
-                : (isArm64 ? 'linux-aarch64' : 'linux-x86_64'))
+        ? (isArm64 ? 'macos-aarch64' : 'macos-x86_64')
+        : (isArm64 ? 'linux-aarch64' : 'linux-x86_64'))
 
 def buildRust = tasks.register('buildRust', Exec) {
     workingDir rustDir

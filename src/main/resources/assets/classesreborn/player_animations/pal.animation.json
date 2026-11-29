@@ -1,0 +1,928 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "slide": {
+      "animation_length": 1.0,
+      "bones": {
+        "body": {
+          "position": {
+            "0.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                0.0,
+                -11.5,
+                -2.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                0.0,
+                -3.0,
+                -0.3
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            }
+          },
+          "rotation": {
+            "0.0": {
+              "vector": [
+                -6,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                -26,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                -28,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                -24,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                -6,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            }
+          }
+        },
+        "torso": {
+          "position": {
+            "0.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                0.0,
+                -11.5,
+                -2.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                0.0,
+                -3.0,
+                -0.3
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            }
+          },
+          "rotation": {
+            "0.0": {
+              "vector": [
+                -6,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                -26,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                -28,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                -24,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                -6,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            }
+          }
+        },
+        "head": {
+          "position": {
+            "0.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                0.0,
+                -11.5,
+                -2.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                0.0,
+                -3.0,
+                -0.3
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            }
+          },
+          "rotation": {
+            "0.0": {
+              "vector": [
+                4,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                20,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                22,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                18,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                4,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            }
+          }
+        },
+        "right_arm": {
+          "position": {
+            "0.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                0.0,
+                -11.5,
+                -2.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                0.0,
+                -3.0,
+                -0.3
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            }
+          },
+          "rotation": {
+            "0.0": {
+              "vector": [
+                12,
+                0,
+                -10
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                42,
+                0,
+                -18
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                46,
+                0,
+                -20
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                36,
+                0,
+                -14
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                10,
+                0,
+                -4
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            }
+          }
+        },
+        "left_arm": {
+          "position": {
+            "0.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                0.0,
+                -11.5,
+                -2.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                0.0,
+                -3.0,
+                -0.3
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            }
+          },
+          "rotation": {
+            "0.0": {
+              "vector": [
+                -12,
+                0,
+                10
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                -42,
+                0,
+                18
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                -46,
+                0,
+                20
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                -36,
+                0,
+                14
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                -10,
+                0,
+                4
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            }
+          }
+        },
+        "right_leg": {
+          "position": {
+            "0.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                0.0,
+                -11.5,
+                -2.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                0.0,
+                -3.0,
+                -0.3
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            }
+          },
+          "rotation": {
+            "0.0": {
+              "vector": [
+                -22,
+                0,
+                -2
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                -78,
+                0,
+                -4
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                -82,
+                0,
+                -4
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                -72,
+                0,
+                -3
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                -18,
+                0,
+                -1
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            }
+          }
+        },
+        "left_leg": {
+          "position": {
+            "0.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                0.0,
+                -11.5,
+                -2.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                0.0,
+                -3.0,
+                -0.3
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            }
+          },
+          "rotation": {
+            "0.0": {
+              "vector": [
+                -18,
+                0,
+                2
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                -68,
+                0,
+                4
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                -72,
+                0,
+                4
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                -62,
+                0,
+                3
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                -15,
+                0,
+                1
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            }
+          }
+        },
+        "cape": {
+          "position": {
+            "0.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                0.0,
+                -11.5,
+                -2.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                0.0,
+                -3.0,
+                -0.3
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            }
+          },
+          "rotation": {
+            "0.0": {
+              "vector": [
+                -10,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                -34,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                -38,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                -30,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                -8,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            }
+          }
+        },
+        "helmet": {
+          "position": {
+            "0.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                0.0,
+                -11.5,
+                -2.0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                0.0,
+                -10.5,
+                -1.5
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                0.0,
+                -3.0,
+                -0.3
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "lerp_mode": "smooth"
+            }
+          },
+          "rotation": {
+            "0.0": {
+              "vector": [
+                4,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.18": {
+              "vector": [
+                20,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.42": {
+              "vector": [
+                22,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.65": {
+              "vector": [
+                18,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "0.85": {
+              "vector": [
+                4,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            },
+            "1.0": {
+              "vector": [
+                0,
+                0,
+                0
+              ],
+              "lerp_mode": "smooth"
+            }
+          }
+        }
+      }
+    }
+  }
+}

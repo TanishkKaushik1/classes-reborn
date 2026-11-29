@@ -1,5 +1,6 @@
 package com.tanishk.classesreborn.rpg.classes.archer;
 
+import com.tanishk.classesreborn.network.PlaySkillAnimationPayload;
 import com.tanishk.classesreborn.network.SyncRpgDataPayload;
 import com.tanishk.classesreborn.rpg.PlayerRpgData;
 import com.tanishk.classesreborn.rpg.RpgClass;
@@ -14,9 +15,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.phys.AABB;
@@ -39,15 +38,14 @@ public final class ArcherSkills {
     private static final int ONE_MINUTE_TICKS = 1200;  // 60s * 20 ticks
     private static final int LEAP_RECAST_DELAY_TICKS = 75;
     private static final int MARK_DURATION_TICKS = 600; // 30s * 20 ticks
-    private static final int MARK_IFRAME_TICKS = 18;    // 0.9s i-frames while sliding
+    private static final int MARK_IFRAME_TICKS = 16;    // 0.8s i-frames while sliding
     private static final int BARRAGE_WINDOW_TICKS = 300; // 15s * 20 ticks
+    private static final String MARK_SLIDE_ANIMATION = "slide";
 
     public record MarkedInfo(UUID archerId, long expiresAtTick, float damageMultiplier) {}
-    private record PendingTurn(UUID targetId, long turnAtTick) {}
 
     private static final Map<UUID, Long> DASH_BOOST_UNTIL_TICK = new HashMap<>();
     private static final Map<UUID, Long> MARK_IFRAME_UNTIL_TICK = new HashMap<>();
-    private static final Map<UUID, PendingTurn> MARK_TURN_TARGETS = new HashMap<>();
     private static final Map<UUID, MarkedInfo> MARKED_TARGETS = new HashMap<>();
     private static final Map<UUID, Integer> BARRAGE_BONUS_ARROWS = new HashMap<>();
 
@@ -102,28 +100,11 @@ public final class ArcherSkills {
             DASH_BOOST_UNTIL_TICK.remove(player.getUUID());
         }
         if (hasMarkIFrame(player.getUUID(), gameTime)) {
-            player.setPose(Pose.CROUCHING);
             if (player.level() instanceof ServerLevel level) {
                 level.sendParticles(ParticleTypes.CLOUD, player.getX(), player.getY() + 0.15, player.getZ(), 2, 0.15, 0.05, 0.15, 0.01);
             }
         } else {
             MARK_IFRAME_UNTIL_TICK.remove(player.getUUID());
-        }
-
-        // Auto-turn toward the marked enemy's back right after sliding past them
-        PendingTurn pendingTurn = MARK_TURN_TARGETS.get(player.getUUID());
-        if (pendingTurn != null && gameTime >= pendingTurn.turnAtTick()) {
-            MARK_TURN_TARGETS.remove(player.getUUID());
-            if (player.level() instanceof ServerLevel level) {
-                Entity target = level.getEntity(pendingTurn.targetId());
-                if (target != null && target.isAlive()) {
-                    Vec3 diff = target.getEyePosition().subtract(player.getEyePosition());
-                    double horiz = Math.sqrt(diff.x * diff.x + diff.z * diff.z);
-                    float yaw = (float) (Math.toDegrees(Math.atan2(diff.z, diff.x)) - 90.0);
-                    float pitch = (float) -Math.toDegrees(Math.atan2(diff.y, horiz));
-                    player.teleportTo(level, player.getX(), player.getY(), player.getZ(), yaw, pitch);
-                }
-            }
         }
 
         // Gentle arrow homing toward marked enemies
@@ -170,9 +151,25 @@ public final class ArcherSkills {
         }
     }
 
+    private static boolean isOnStableGround(ServerPlayer player) {
+        return player.onGround()
+                && !player.isInWaterOrBubble()
+                && !player.isInLava()
+                && !player.isFallFlying()
+                && !player.isPassenger()
+                && !player.onClimbable()
+                && !player.getAbilities().flying;
+    }
+
     private static boolean castMark(ServerPlayer player, PlayerRpgData data, int skillLevel, SkillTier tier) {
         if (!(player.level() instanceof ServerLevel level)) return false;
         long gameTime = level.getGameTime();
+
+        // Mark can only be started from stable ground (checked before anything is spent)
+        if (!isOnStableGround(player)) {
+            player.displayClientMessage(Component.literal("You must be on stable ground to use Mark!"), true);
+            return false;
+        }
 
         double range = 20.0;
         Vec3 eyePos = player.getEyePosition(1.0f);
@@ -205,14 +202,16 @@ public final class ArcherSkills {
         player.hurtMarked = true;
         player.fallDistance = 0.0f;
 
-        // Grant i-frames while sliding and schedule auto-turn toward target's back
+        // Grant i-frames while sliding; smooth get-up turn runs client-side in ClientSkillTurnHandler
         SkillRegistry.setUntil(MARK_IFRAME_UNTIL_TICK, player.getUUID(), gameTime, MARK_IFRAME_TICKS);
-        MARK_TURN_TARGETS.put(player.getUUID(), new PendingTurn(target.getUUID(), gameTime + 7));
 
         // Mark target for 30s (+25% base damage from this archer, scaling slightly with level/tier)
         float mult = Math.min(1.50f, 1.25f + (skillLevel - 1) * 0.03f + tier.tierIndex() * 0.03f);
         MARKED_TARGETS.put(target.getUUID(), new MarkedInfo(player.getUUID(), gameTime + MARK_DURATION_TICKS, mult));
         target.addEffect(new MobEffectInstance(MobEffects.GLOWING, MARK_DURATION_TICKS, 0, false, true));
+
+        PacketDistributor.sendToPlayersTrackingEntityAndSelf(player,
+                new PlaySkillAnimationPayload(player.getId(), MARK_SLIDE_ANIMATION, target.getId()));
 
         level.playSound(null, player.blockPosition(), SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.8f, 1.4f);
         level.sendParticles(ParticleTypes.CRIT, target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(), 16, 0.4, 0.4, 0.4, 0.1);

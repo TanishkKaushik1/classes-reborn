@@ -57,5 +57,11 @@ public final class ModNetworking {
                 SyncRpgDataPayload.STREAM_CODEC,
                 SyncRpgDataPayload::handle
         );
+
+        registrar.playToClient(
+                PlaySkillAnimationPayload.TYPE,
+                PlaySkillAnimationPayload.STREAM_CODEC,
+                PlaySkillAnimationPayload::handle
+        );
     }
 }
