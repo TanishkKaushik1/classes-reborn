@@ -83,6 +83,8 @@ public class SkillTreeScreen extends Screen {
 
         this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
                 .bounds(left + PANEL_W / 2 - 50, top + PANEL_H - FRAME - 24, 100, 20).build());
+        com.tanishk.classesreborn.dev.DevCooldownTools.addSkillTreeToggleButton(
+                this::addRenderableWidget, left + PANEL_W - FRAME - 96, top + PANEL_H - FRAME - 24);
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null)

@@ -24,7 +24,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.monster.WitherSkeleton;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -328,7 +328,7 @@ public final class TankSkills {
 
         List<UUID> spawned = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            Zombie soldier = EntityType.ZOMBIE.create(level);
+            WitherSkeleton soldier = EntityType.WITHER_SKELETON.create(level);
             if (soldier == null) continue;
 
             // Strip all attack/target AI so soldiers are 100% defensive and never attack
@@ -344,6 +344,9 @@ public final class TankSkills {
             soldier.setSilent(true);
             soldier.addTag(SHADOW_SOLDIER_TAG);
             soldier.setPersistenceRequired();
+
+            AttributeInstance scaleAttr = soldier.getAttribute(Attributes.SCALE);
+            if (scaleAttr != null) scaleAttr.setBaseValue(0.85);
 
             AttributeInstance maxHpAttr = soldier.getAttribute(Attributes.MAX_HEALTH);
             if (maxHpAttr != null) maxHpAttr.setBaseValue(soldierHp);
@@ -464,9 +467,9 @@ public final class TankSkills {
             }
 
             soldier.getNavigation().moveTo(targetX, player.getY(), targetZ, 1.15);
-            if (gameTime % 5 == (i & 3)) {
-                level.sendParticles(ParticleTypes.LARGE_SMOKE, soldier.getX(), soldier.getY() + 0.9, soldier.getZ(),
-                        1, 0.2, 0.4, 0.2, 0.01);
+            if (gameTime % 4 == (i & 3)) {
+                level.sendParticles(ParticleTypes.SQUID_INK, soldier.getX(), soldier.getY() + 0.9, soldier.getZ(),
+                        2, 0.2, 0.4, 0.2, 0.01);
             }
         }
 

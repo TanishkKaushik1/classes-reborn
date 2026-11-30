@@ -1,7 +1,6 @@
 package com.tanishk.classesreborn.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.tanishk.classesreborn.client.hud.RpgHudOverlay;
 import com.tanishk.classesreborn.network.CastSkillPayload;
 import com.tanishk.classesreborn.network.MoveInputPayload;
@@ -151,30 +150,14 @@ public class ClientSetup {
 
     @SubscribeEvent
     public void onRenderLivingPre(RenderLivingEvent.Pre<?, ?> event) {
-        if (event.getEntity() instanceof Player player) {
-            PlayerRpgData data = PlayerRpgData.get(player);
-            boolean isStealthedAssassin = data.getSelectedClass() == RpgClass.ASSASSIN
-                    && player.hasEffect(MobEffects.INVISIBILITY);
+        if (!(event.getEntity() instanceof Player player)) return;
 
-            if (isStealthedAssassin) {
-                event.setCanceled(true);
-            }
-            return;
+        PlayerRpgData data = PlayerRpgData.get(player);
+        boolean isStealthedAssassin = data.getSelectedClass() == RpgClass.ASSASSIN
+                && player.hasEffect(MobEffects.INVISIBILITY);
+
+        if (isStealthedAssassin) {
+            event.setCanceled(true);
         }
-
-        if (isTankShadowSoldier(event.getEntity())) {
-            RenderSystem.setShaderColor(0.02f, 0.02f, 0.03f, 0.95f);
-        }
-    }
-
-    @SubscribeEvent
-    public void onRenderLivingPost(RenderLivingEvent.Post<?, ?> event) {
-        if (isTankShadowSoldier(event.getEntity())) {
-            RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
-        }
-    }
-
-    private static boolean isTankShadowSoldier(net.minecraft.world.entity.LivingEntity entity) {
-        return entity.hasCustomName() && "Tank Soldier".equals(entity.getCustomName().getString());
     }
 }

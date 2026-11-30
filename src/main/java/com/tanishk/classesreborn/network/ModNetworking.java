@@ -63,5 +63,7 @@ public final class ModNetworking {
                 PlaySkillAnimationPayload.STREAM_CODEC,
                 PlaySkillAnimationPayload::handle
         );
+
+        com.tanishk.classesreborn.dev.DevCooldownTools.registerPayloads(registrar);
     }
 }
