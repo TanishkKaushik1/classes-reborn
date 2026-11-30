@@ -9,6 +9,7 @@ import com.tanishk.classesreborn.rpg.skill.SkillRegistry;
 import com.tanishk.classesreborn.rpg.skill.SkillTier;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -17,15 +18,27 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.entity.projectile.SpectralArrow;
+import net.minecraft.world.item.ArrowItem;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 public final class ArcherSkills {
@@ -34,20 +47,36 @@ public final class ArcherSkills {
     public static final String LEAP = "archer_leap";
     public static final String ARROW_BARRAGE = "archer_arrow_barrage";
 
-    private static final int TWO_MINUTES_TICKS = 2400; // 120s * 20 ticks
-    private static final int ONE_MINUTE_TICKS = 1200;  // 60s * 20 ticks
+    private static final int TWO_MINUTES_TICKS = 2400;
+    private static final int ONE_MINUTE_TICKS = 1200;
     private static final int LEAP_RECAST_DELAY_TICKS = 75;
-    private static final int MARK_DURATION_TICKS = 600; // 30s * 20 ticks
-    private static final int MARK_IFRAME_TICKS = 16;    // 0.8s i-frames while sliding
-    private static final int BARRAGE_WINDOW_TICKS = 300; // 15s * 20 ticks
+    private static final int MARK_DURATION_TICKS = 600;
+    private static final int MARK_IFRAME_TICKS = 16;
+    private static final int BARRAGE_WINDOW_TICKS = 300;
+    private static final int BARRAGE_RAIN_DURATION_TICKS = 40;
     private static final String MARK_SLIDE_ANIMATION = "slide";
 
     public record MarkedInfo(UUID archerId, long expiresAtTick, float damageMultiplier) {}
 
+    private record BarrageRainZone(
+            UUID archerId,
+            ResourceKey<Level> dimension,
+            Vec3 center,
+            ItemStack arrowStack,
+            ItemStack weaponStack,
+            double baseDamage,
+            boolean crit,
+            long endTick,
+            int intervalTicks,
+            double radius
+    ) {}
+
     private static final Map<UUID, Long> DASH_BOOST_UNTIL_TICK = new HashMap<>();
     private static final Map<UUID, Long> MARK_IFRAME_UNTIL_TICK = new HashMap<>();
     private static final Map<UUID, MarkedInfo> MARKED_TARGETS = new HashMap<>();
-    private static final Map<UUID, Integer> BARRAGE_BONUS_ARROWS = new HashMap<>();
+    private static final Map<UUID, Integer> BARRAGE_POWER_TIER = new HashMap<>();
+    private static final Set<UUID> PRIMED_BARRAGE_ARROWS = ConcurrentHashMap.newKeySet();
+    private static final List<BarrageRainZone> ACTIVE_BARRAGE_ZONES = new ArrayList<>();
 
     private ArcherSkills() {
     }
@@ -55,7 +84,6 @@ public final class ArcherSkills {
     public static void register(Consumer<Skill> registrar) {
         registrar.accept(new Skill(DASH, RpgClass.ARCHER, 1, 70, ArcherSkills::castDash));
         registrar.accept(new Skill(MARK, RpgClass.ARCHER, 1, 360, ArcherSkills::castMark));
-        // 2 min active window (2400 ticks) with multi-leap re-trigger + tiered Slow Falling (up to IV), flat 1 min cooldown after window ends
         registrar.accept(new Skill(LEAP, RpgClass.ARCHER, 1, ONE_MINUTE_TICKS, ArcherSkills::castLeap));
         registrar.accept(new Skill(ARROW_BARRAGE, RpgClass.ARCHER, 1, 400, ArcherSkills::castArrowBarrage));
     }
@@ -85,14 +113,64 @@ public final class ArcherSkills {
         return info.archerId().equals(attackerId) ? info.damageMultiplier() : 1.0f;
     }
 
-    public static int consumeArrowBarrageBonusArrows(PlayerRpgData data, UUID playerId, long gameTime) {
+    public static void primeBarrageArrow(ServerPlayer player, PlayerRpgData data, AbstractArrow arrow, long gameTime) {
         if (!data.isSkillActive(ARROW_BARRAGE, gameTime)) {
-            BARRAGE_BONUS_ARROWS.remove(playerId);
-            return 0;
+            BARRAGE_POWER_TIER.remove(player.getUUID());
+            return;
         }
         data.clearActiveWindow(ARROW_BARRAGE);
-        Integer bonus = BARRAGE_BONUS_ARROWS.remove(playerId);
-        return bonus != null ? bonus : 3;
+        PRIMED_BARRAGE_ARROWS.add(arrow.getUUID());
+    }
+
+    public static boolean tryTriggerBarrageImpact(AbstractArrow arrow, Vec3 impactPos) {
+        if (!PRIMED_BARRAGE_ARROWS.remove(arrow.getUUID())) {
+            return false;
+        }
+        if (!(arrow.level() instanceof ServerLevel level) || !(arrow.getOwner() instanceof ServerPlayer archer)) {
+            return false;
+        }
+
+        int powerTier = BARRAGE_POWER_TIER.getOrDefault(archer.getUUID(), 0);
+        BARRAGE_POWER_TIER.remove(archer.getUUID());
+
+        ItemStack templateStack = arrow.getPickupItemStackOrigin().copy();
+        if (templateStack.isEmpty()) {
+            templateStack = new ItemStack(arrow instanceof SpectralArrow ? Items.SPECTRAL_ARROW : Items.ARROW);
+        }
+        templateStack.setCount(1);
+
+        ItemStack weaponStack = arrow.getWeaponItem();
+        if (weaponStack == null || weaponStack.isEmpty()) {
+            ItemStack held = archer.getMainHandItem();
+            weaponStack = new ItemStack(held.getItem() instanceof CrossbowItem ? Items.CROSSBOW : Items.BOW);
+        } else {
+            weaponStack = weaponStack.copy();
+            weaponStack.setCount(1);
+        }
+
+        int intervalTicks = powerTier > 0 ? 2 : 3;
+        double radius = powerTier > 0 ? 3.2 : 2.6;
+        double rainBaseDamage = Math.max(1.2, arrow.getBaseDamage() * 0.45);
+        long gameTime = level.getGameTime();
+
+        ACTIVE_BARRAGE_ZONES.add(new BarrageRainZone(
+                archer.getUUID(),
+                level.dimension(),
+                impactPos,
+                templateStack,
+                weaponStack,
+                rainBaseDamage,
+                arrow.isCritArrow(),
+                gameTime + BARRAGE_RAIN_DURATION_TICKS,
+                intervalTicks,
+                radius
+        ));
+
+        level.playSound(null, impactPos.x, impactPos.y, impactPos.z,
+                SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 1.1f, 0.85f);
+        level.sendParticles(ParticleTypes.CLOUD, impactPos.x, impactPos.y + 0.5, impactPos.z,
+                16, 1.2, 0.25, 1.2, 0.03);
+        return true;
     }
 
     public static void tick(ServerPlayer player, PlayerRpgData data, long gameTime) {
@@ -107,12 +185,11 @@ public final class ArcherSkills {
             MARK_IFRAME_UNTIL_TICK.remove(player.getUUID());
         }
 
-        // Gentle arrow homing toward marked enemies
         if (!MARKED_TARGETS.isEmpty() && player.level() instanceof ServerLevel level) {
             for (AbstractArrow arrow : level.getEntitiesOfClass(AbstractArrow.class, player.getBoundingBox().inflate(48.0),
                     a -> a.isAlive() && !a.onGround() && player.equals(a.getOwner()))) {
                 LivingEntity nearestMarked = null;
-                double bestDistSq = 12.25; // 3.5 blocks
+                double bestDistSq = 12.25;
                 for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, arrow.getBoundingBox().inflate(5.5),
                         e -> e.isAlive() && MARKED_TARGETS.containsKey(e.getUUID()))) {
                     MarkedInfo info = MARKED_TARGETS.get(candidate.getUUID());
@@ -137,10 +214,13 @@ public final class ArcherSkills {
         }
 
         if (!data.isSkillActive(ARROW_BARRAGE, gameTime)) {
-            BARRAGE_BONUS_ARROWS.remove(player.getUUID());
+            BARRAGE_POWER_TIER.remove(player.getUUID());
         }
 
-        // When Leap's 2-minute active window expires, start its flat 1-minute cooldown (no level/tier reduction)
+        if (!ACTIVE_BARRAGE_ZONES.isEmpty() && player.level() instanceof ServerLevel level) {
+            tickBarrageZones(player, level, gameTime);
+        }
+
         long leapEndTick = data.getActiveWindowEndTick(LEAP);
         if (leapEndTick > 0 && gameTime >= leapEndTick) {
             data.clearActiveWindow(LEAP);
@@ -149,6 +229,51 @@ public final class ArcherSkills {
             player.displayClientMessage(Component.literal("Leap window ended - 1m cooldown started."), true);
             PacketDistributor.sendToPlayer(player, SyncRpgDataPayload.from(data));
         }
+    }
+
+    private static void tickBarrageZones(ServerPlayer player, ServerLevel level, long gameTime) {
+        Iterator<BarrageRainZone> it = ACTIVE_BARRAGE_ZONES.iterator();
+        while (it.hasNext()) {
+            BarrageRainZone zone = it.next();
+            if (!zone.archerId().equals(player.getUUID())) continue;
+            if (gameTime > zone.endTick()) {
+                it.remove();
+                continue;
+            }
+            if (!zone.dimension().equals(level.dimension())) continue;
+            if ((zone.endTick() - gameTime) % zone.intervalTicks() != 0) continue;
+
+            int volleyCount = 2;
+            for (int i = 0; i < volleyCount; i++) {
+                double angle = level.random.nextDouble() * Math.PI * 2.0;
+                double dist = Math.sqrt(level.random.nextDouble()) * zone.radius();
+                double spawnX = zone.center().x + Math.cos(angle) * dist;
+                double spawnZ = zone.center().z + Math.sin(angle) * dist;
+                double spawnY = zone.center().y + 11.5 + level.random.nextDouble() * 2.5;
+
+                AbstractArrow rainArrow = createMatchingArrow(level, player, zone.arrowStack(), zone.weaponStack());
+                rainArrow.setPos(spawnX, spawnY, spawnZ);
+                double vx = (level.random.nextDouble() - 0.5) * 0.14;
+                double vz = (level.random.nextDouble() - 0.5) * 0.14;
+                rainArrow.shoot(vx, -1.0, vz, 2.35f, 2.5f);
+                rainArrow.setBaseDamage(zone.baseDamage());
+                rainArrow.setCritArrow(zone.crit());
+                rainArrow.pickup = AbstractArrow.Pickup.CREATIVE_ONLY;
+                level.addFreshEntity(rainArrow);
+            }
+
+            level.sendParticles(ParticleTypes.CLOUD, zone.center().x, zone.center().y + 11.5, zone.center().z,
+                    4, zone.radius() * 0.5, 0.2, zone.radius() * 0.5, 0.01);
+        }
+    }
+
+    private static AbstractArrow createMatchingArrow(ServerLevel level, ServerPlayer shooter, ItemStack stack, ItemStack weaponStack) {
+        ItemStack copy = stack.copy();
+        ItemStack weapon = (weaponStack != null && !weaponStack.isEmpty()) ? weaponStack.copy() : new ItemStack(Items.BOW);
+        if (copy.getItem() instanceof ArrowItem arrowItem) {
+            return arrowItem.createArrow(level, copy, shooter, weapon);
+        }
+        return new Arrow(level, shooter, new ItemStack(Items.ARROW), weapon);
     }
 
     private static boolean isOnStableGround(ServerPlayer player) {
@@ -165,7 +290,6 @@ public final class ArcherSkills {
         if (!(player.level() instanceof ServerLevel level)) return false;
         long gameTime = level.getGameTime();
 
-        // Mark can only be started from stable ground (checked before anything is spent)
         if (!isOnStableGround(player)) {
             player.displayClientMessage(Component.literal("You must be on stable ground to use Mark!"), true);
             return false;
@@ -191,7 +315,6 @@ public final class ArcherSkills {
             return false;
         }
 
-        // Slide through the target and continue a little forward (no teleport)
         Vec3 toTarget = target.position().subtract(player.position());
         Vec3 horizDir = new Vec3(toTarget.x, 0.0, toTarget.z);
         if (horizDir.lengthSqr() < 1.0E-4) {
@@ -202,10 +325,8 @@ public final class ArcherSkills {
         player.hurtMarked = true;
         player.fallDistance = 0.0f;
 
-        // Grant i-frames while sliding; smooth get-up turn runs client-side in ClientSkillTurnHandler
         SkillRegistry.setUntil(MARK_IFRAME_UNTIL_TICK, player.getUUID(), gameTime, MARK_IFRAME_TICKS);
 
-        // Mark target for 30s (+25% base damage from this archer, scaling slightly with level/tier)
         float mult = Math.min(1.50f, 1.25f + (skillLevel - 1) * 0.03f + tier.tierIndex() * 0.03f);
         MARKED_TARGETS.put(target.getUUID(), new MarkedInfo(player.getUUID(), gameTime + MARK_DURATION_TICKS, mult));
         target.addEffect(new MobEffectInstance(MobEffects.GLOWING, MARK_DURATION_TICKS, 0, false, true));
@@ -226,15 +347,14 @@ public final class ArcherSkills {
         if (!(player.level() instanceof ServerLevel level)) return false;
         long gameTime = level.getGameTime();
 
-        // 4 arrows total at base (1 main + 3 bonus), 5 arrows total at Epic+ or Lv.3+ (1 main + 4 bonus)
-        int bonusArrows = (tier.tierIndex() >= 2 || skillLevel >= 3) ? 4 : 3;
-        BARRAGE_BONUS_ARROWS.put(player.getUUID(), bonusArrows);
+        int powerTier = (tier.tierIndex() >= 2 || skillLevel >= 3) ? 1 : 0;
+        BARRAGE_POWER_TIER.put(player.getUUID(), powerTier);
         data.startActiveWindow(ARROW_BARRAGE, gameTime, BARRAGE_WINDOW_TICKS);
 
         level.playSound(null, player.blockPosition(), SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 1.0f, 1.35f);
         level.sendParticles(ParticleTypes.ENCHANTED_HIT, player.getX(), player.getY() + 1.2, player.getZ(), 12, 0.35, 0.35, 0.35, 0.05);
         player.displayClientMessage(
-                Component.literal("Arrow Barrage ready! Next bow shot fires " + (bonusArrows + 1) + " arrows."),
+                Component.literal("Arrow Barrage ready! Next bow or crossbow shot calls a 2s sky volley."),
                 true
         );
         return true;
@@ -253,7 +373,6 @@ public final class ArcherSkills {
             data.startActiveWindow(LEAP, gameTime, windowDuration);
         }
 
-        // Slow Falling scales from tier to tier up to Slow Falling IV (amplifier 3)
         int slowFallingAmplifier = Math.min(3, Math.max(0, tier.tierIndex()));
         player.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, Math.max(20, windowDuration), slowFallingAmplifier, false, true));
 
@@ -271,7 +390,6 @@ public final class ArcherSkills {
             horiz = horiz.normalize().scale(0.55);
         }
 
-        // Slight upward jump boost per skill level and tier (no cooldown reduction on level-up)
         double jumpVelocity = Math.min(1.45, 0.92 + (skillLevel - 1) * 0.02 + tier.tierIndex() * 0.035);
         player.setDeltaMovement(horiz.x, Math.max(player.getDeltaMovement().y, jumpVelocity), horiz.z);
         player.hurtMarked = true;
@@ -313,18 +431,17 @@ public final class ArcherSkills {
             dir = dir.normalize();
         }
 
-        // Dash distance is intentionally fixed regardless of skill level or tier
         boolean midAir = !player.onGround();
         double horizontalSpeed = midAir ? 1.35 : 1.15;
         double verticalBoost = midAir ? Math.max(player.getDeltaMovement().y, 0.12) : 0.18;
 
         player.setDeltaMovement(dir.x * horizontalSpeed, verticalBoost, dir.z * horizontalSpeed);
         player.hurtMarked = true;
-        DASH_BOOST_UNTIL_TICK.put(player.getUUID(), level.getGameTime() + 80); // 4s mobility window
+        DASH_BOOST_UNTIL_TICK.put(player.getUUID(), level.getGameTime() + 80);
 
         if (tier.ordinal() >= SkillTier.EPIC.ordinal()) {
             double rangedBonus = 1.0 + skillLevel * 0.25;
-            data.grantTemporaryRangedDamageBonus(rangedBonus, 180, level.getGameTime()); // 9s ranged bonus
+            data.grantTemporaryRangedDamageBonus(rangedBonus, 180, level.getGameTime());
             player.displayClientMessage(
                     Component.literal("Dash! +" + String.format("%.1f", rangedBonus) + " Ranged Dmg (" + tier.getDisplayName() + ")"),
                     true

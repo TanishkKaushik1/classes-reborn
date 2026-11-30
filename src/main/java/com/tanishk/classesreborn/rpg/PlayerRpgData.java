@@ -16,7 +16,7 @@ public class PlayerRpgData {
         PRECISION("precision"),
         AGILITY("agility"),
         PRESENCE("presence"),
-        MEND("mend");
+        ATTACK_SPEED("attack_speed");
 
         private final String id;
 
@@ -93,7 +93,7 @@ public class PlayerRpgData {
         });
         return data;
     }));
-    // Inside PlayerRpgData:
+
     private double bonusRangedDamageBonus = 0.0;
     private long bonusRangedDamageUntilGameTime = 0L;
 
@@ -109,6 +109,7 @@ public class PlayerRpgData {
         }
         return this.bonusRangedDamageBonus;
     }
+
     @Nullable
     private RpgClass selectedClass;
     private int level = 1;
@@ -179,7 +180,7 @@ public class PlayerRpgData {
         allocatedStats.put(type, getStatPointsAllocated(type) + 1);
         return true;
     }
-    // Inside PlayerRpgData:
+
     private final Map<String, Long> activeSkillUntilTick = new HashMap<>();
 
     public void startActiveWindow(String skillId, long gameTime, int durationTicks) {
@@ -215,6 +216,7 @@ public class PlayerRpgData {
             activeSkillUntilTick.putAll(ticks);
         }
     }
+
     public int resetAllocatedStats() {
         int refunded = 0;
         for (StatType type : StatType.values()) {
@@ -281,7 +283,7 @@ public class PlayerRpgData {
         int neededPlayerLevel = Math.max(1, requiredBaseLevel) + getUnlockedSkillCount();
         return this.skillPoints >= 1 && this.level >= neededPlayerLevel;
     }
-    // Inside PlayerRpgData:
+
     private final List<String> activeSkillSlots = new ArrayList<>(Collections.nCopies(MAX_ACTIVE_SLOTS, ""));
 
     public List<String> getActiveSkillSlots() {
@@ -332,6 +334,7 @@ public class PlayerRpgData {
         }
         return -1;
     }
+
     public boolean tryUnlockSkill(String skillId, int requiredBaseLevel) {
         if (!canUnlockSkill(skillId, requiredBaseLevel)) return false;
         this.skillPoints -= 1;

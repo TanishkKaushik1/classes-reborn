@@ -20,15 +20,17 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 public class StatScreen extends Screen {
-    // ---- Layout ----
     private static final int PANEL_W = 356;
     private static final int PANEL_H = 292;
     private static final int FRAME = 8;
@@ -38,19 +40,19 @@ public class StatScreen extends Screen {
     private static final int ROW_GAP = 3;
     private static final int PLUS_SIZE = 16;
 
-    // ---- Colors (ARGB) ----
     private static final int COL_ACCENT   = 0xFFFFD700;
     private static final int COL_TEXT     = 0xFFE0E0E0;
     private static final int COL_TEXT_DIM = 0xFF909090;
     private static final int COL_GOOD     = 0xFF55DD55;
     private static final int COL_ACTIVE   = 0xFFFFAA33;
 
+    private static final List<PlayerRpgData.StatType> DISPLAY_ORDER = orderedStatTypes();
+
     private final List<StatRow> rows = new ArrayList<>();
     private int left, top;
     private int boardX, boardY, boardW, boardH;
     private int lastSnapshot = 0;
 
-    // Fire flares up while a combat buff is active
     private float fireIntensity = 0.7f;
     private boolean anyBuffActive = false;
 
@@ -58,11 +60,30 @@ public class StatScreen extends Screen {
         super(Component.literal("Character Stats"));
     }
 
+    private static List<PlayerRpgData.StatType> orderedStatTypes() {
+        List<PlayerRpgData.StatType> ordered = new ArrayList<>(List.of(PlayerRpgData.StatType.values()));
+        ordered.sort(Comparator.comparingInt(StatScreen::displayRank));
+        return List.copyOf(ordered);
+    }
+
+    private static int displayRank(PlayerRpgData.StatType t) {
+        return switch (t.name()) {
+            case "VITALITY"     -> 0;
+            case "GUARD"        -> 1;
+            case "MIGHT"        -> 2;
+            case "PRECISION"    -> 3;
+            case "ATTACK_SPEED" -> 4;
+            case "AGILITY"      -> 5;
+            case "PRESENCE"     -> 6;
+            default             -> 99;
+        };
+    }
+
     @Override
     protected void init() {
         this.rows.clear();
         this.left = (this.width - PANEL_W) / 2;
-        this.top = Math.max(18, (this.height - PANEL_H) / 2); // leave room for the flames
+        this.top = Math.max(18, (this.height - PANEL_H) / 2);
 
         this.boardX = left + FRAME;
         this.boardY = top + FRAME + PLANK_H + 2;
@@ -79,7 +100,7 @@ public class StatScreen extends Screen {
 
         int totalAllocated = 0;
         if (data.hasSelectedClass()) {
-            for (PlayerRpgData.StatType t : PlayerRpgData.StatType.values()) {
+            for (PlayerRpgData.StatType t : DISPLAY_ORDER) {
                 totalAllocated += data.getStatPointsAllocated(t);
             }
         }
@@ -96,19 +117,19 @@ public class StatScreen extends Screen {
 
         int rowsTop = boardY + 4 + STRIP_H + 6;
         int rowW = boardW - 12;
-        PlayerRpgData.StatType[] stats = PlayerRpgData.StatType.values();
-        for (int i = 0; i < stats.length; i++) {
+        for (int i = 0; i < DISPLAY_ORDER.size(); i++) {
+            PlayerRpgData.StatType stat = DISPLAY_ORDER.get(i);
             int y = rowsTop + i * (ROW_H + ROW_GAP);
-            StatRow row = new StatRow(boardX + 6, y, rowW, stats[i]);
+            StatRow row = new StatRow(boardX + 6, y, rowW, stat);
             rows.add(row);
             this.addRenderableWidget(new PlusButton(row.getX() + row.getWidth() - PLUS_SIZE - 4,
-                    y + (ROW_H - PLUS_SIZE) / 2, stats[i], data.getStatPoints() > 0));
+                    y + (ROW_H - PLUS_SIZE) / 2, stat, data.getStatPoints() > 0));
         }
     }
 
     private static int snapshot(Minecraft mc, PlayerRpgData data) {
         int h = data.getStatPoints() * 31 + data.getLevel();
-        for (PlayerRpgData.StatType t : PlayerRpgData.StatType.values()) {
+        for (PlayerRpgData.StatType t : DISPLAY_ORDER) {
             h = h * 31 + data.getStatPointsAllocated(t);
         }
         if (mc.player != null && mc.level != null) {
@@ -118,14 +139,15 @@ public class StatScreen extends Screen {
             boolean stealth = buffs.stealthTicksLeft() > 0 || mc.player.hasEffect(MobEffects.INVISIBILITY);
             ItemStack held = mc.player.getMainHandItem();
             boolean holdingSword = held.is(ItemTags.SWORDS);
-            boolean holdingBow = held.getItem() instanceof BowItem;
+            boolean holdingRanged = held.getItem() instanceof BowItem || held.getItem() instanceof CrossbowItem;
 
             int hpRounded = (int) Math.round(mc.player.getAttributeValue(Attributes.MAX_HEALTH) * 10);
             int atkRounded = (int) Math.round(mc.player.getAttributeValue(Attributes.ATTACK_DAMAGE) * 10);
             int spdRounded = (int) Math.round(mc.player.getAttributeValue(Attributes.MOVEMENT_SPEED) * 1000);
+            int atkSpdRounded = (int) Math.round(mc.player.getAttributeValue(Attributes.ATTACK_SPEED) * 100);
 
-            h = h * 31 + hpRounded + atkRounded + spdRounded + buffs.totalHash();
-            h = h * 31 + (stealth ? 1 : 0) + (holdingSword ? 2 : 0) + (holdingBow ? 4 : 0);
+            h = h * 31 + hpRounded + atkRounded + spdRounded + atkSpdRounded + buffs.totalHash();
+            h = h * 31 + (stealth ? 1 : 0) + (holdingSword ? 2 : 0) + (holdingRanged ? 4 : 0);
         }
         return h;
     }
@@ -149,48 +171,52 @@ public class StatScreen extends Screen {
         return dmg;
     }
 
-    // ---- Stat metadata ----
     private static int colorFor(PlayerRpgData.StatType t) {
         return switch (t.name()) {
-            case "VITALITY"  -> 0xFFFF5555;
-            case "GUARD"     -> 0xFF55AAFF;
-            case "MIGHT"     -> 0xFFFF9944;
-            case "PRECISION" -> 0xFFDDDD55;
-            case "AGILITY"   -> 0xFF55EEDD;
-            case "PRESENCE"  -> 0xFFCC77FF;
-            case "MEND"      -> 0xFF55DD88;
-            default          -> 0xFFAAAAAA;
+            case "VITALITY"     -> 0xFFFF5555;
+            case "GUARD"        -> 0xFF55AAFF;
+            case "MIGHT"        -> 0xFFFF9944;
+            case "PRECISION"    -> 0xFFDDDD55;
+            case "ATTACK_SPEED" -> 0xFFFFBB44;
+            case "AGILITY"      -> 0xFF55EEDD;
+            case "PRESENCE"     -> 0xFFCC77FF;
+            default             -> 0xFFAAAAAA;
         };
     }
 
     private static ItemStack iconFor(PlayerRpgData.StatType t) {
         return new ItemStack(switch (t.name()) {
-            case "VITALITY"  -> Items.GOLDEN_APPLE;
-            case "GUARD"     -> Items.SHIELD;
-            case "MIGHT"     -> Items.IRON_SWORD;
-            case "PRECISION" -> Items.BOW;
-            case "AGILITY"   -> Items.LEATHER_BOOTS;
-            case "PRESENCE"  -> Items.GOLDEN_HELMET;
-            case "MEND"      -> Items.GLISTERING_MELON_SLICE;
-            default          -> Items.PAPER;
+            case "VITALITY"     -> Items.GOLDEN_APPLE;
+            case "GUARD"        -> Items.SHIELD;
+            case "MIGHT"        -> Items.IRON_SWORD;
+            case "PRECISION"    -> Items.BOW;
+            case "ATTACK_SPEED" -> Items.BLAZE_POWDER;
+            case "AGILITY"      -> Items.LEATHER_BOOTS;
+            case "PRESENCE"     -> Items.GOLDEN_HELMET;
+            default             -> Items.PAPER;
         });
     }
 
     private static String nameFor(PlayerRpgData.StatType t) {
-        String n = t.name();
-        return n.charAt(0) + n.substring(1).toLowerCase();
+        return switch (t.name()) {
+            case "ATTACK_SPEED" -> "Attack Speed";
+            default -> {
+                String n = t.name();
+                yield n.charAt(0) + n.substring(1).toLowerCase();
+            }
+        };
     }
 
     private static String descFor(PlayerRpgData.StatType t) {
         return switch (t.name()) {
-            case "VITALITY"  -> "+1.0 Max HP per pt. Tank Roar adds Absorption & Resistance.";
-            case "GUARD"     -> "+0.75 Armor & +0.25 Toughness per pt.";
-            case "MIGHT"     -> "+0.5 Melee Dmg per pt. Swordsman boosts sword hits & Quickslash surge.";
-            case "PRECISION" -> "+3% Ranged Mult per pt. Scales bow/crossbow damage.";
-            case "AGILITY"   -> "+0.004 Move Speed per pt. Archer Dash boosts mobility.";
-            case "PRESENCE"  -> "+4% Aggro Mult per pt. Tank Taunt & Assassin Stealth modify threat.";
-            case "MEND"      -> "+3% Heal Mult per pt. Healer scales incoming & aimed heal output.";
-            default          -> "";
+            case "VITALITY"     -> "Raises maximum health (+1.0 HP per point, or +0.5 HP for Archer). Strengthens Tank Roar absorption and damage resistance.";
+            case "GUARD"        -> "Increases physical defense through Armor (+0.75 per point, +0.35 for Archer) and Armor Toughness (+0.25 per point, +0.10 for Archer) to reduce incoming hits.";
+            case "MIGHT"        -> "Boosts base melee attack damage (+0.50 per point up to 25 pts, then +0.20; Archer gets +0.20 up to 20 pts, then +0.08, capped at +22.0 / +8.0). Increases Swordsman sword damage and Quickslash surge.";
+            case "PRECISION"    -> "Scales ranged projectile damage multiplier (+2.5% per point, or +4.0% for Archer, with reduced gains past 25 points up to a 3.0x cap) for bows, crossbows, and ranged attacks.";
+            case "ATTACK_SPEED" -> "Increases weapon swing speed (+0.035 per point up to 15 pts, then +0.012, capped at +0.55) to shorten melee attack cooldowns and adds +1 extra draw/load tick per tick for bows and crossbows once at +0.25 or higher.";
+            case "AGILITY"      -> "Raises movement speed (+0.004 per point, or +0.006 for Archer, capped at +0.08 bonus speed) for faster repositioning, kiting, and mobility skills such as Archer Dash.";
+            case "PRESENCE"     -> "Adjusts enemy threat and aggro generation (+4% per point for most classes, or reduces threat by 3% per point up to -45% for Archer). Interacts with Tank Taunt and Assassin Stealth.";
+            default             -> "";
         };
     }
 
@@ -204,14 +230,16 @@ public class StatScreen extends Screen {
         boolean stealthActive = buffs.stealthTicksLeft() > 0 || mc.player.hasEffect(MobEffects.INVISIBILITY);
         boolean surgeActive = buffs.quickslashSurgeTicksLeft() > 0;
         boolean dashActive = buffs.archerBoostTicksLeft() > 0;
-        boolean healingCast = buffs.pendingHealTicksLeft() > 0;
         ItemStack held = mc.player.getMainHandItem();
+        Item heldItem = held.getItem();
+        boolean holdingRanged = heldItem instanceof BowItem || heldItem instanceof CrossbowItem;
 
         double maxHp = mc.player.getAttributeValue(Attributes.MAX_HEALTH);
         double armor = mc.player.getAttributeValue(Attributes.ARMOR);
         double toughness = mc.player.getAttributeValue(Attributes.ARMOR_TOUGHNESS);
         double baseMelee = mc.player.getAttributeValue(Attributes.ATTACK_DAMAGE);
         double moveSpeed = mc.player.getAttributeValue(Attributes.MOVEMENT_SPEED);
+        double attackSpeed = mc.player.getAttributeValue(Attributes.ATTACK_SPEED);
 
         return switch (t.name()) {
             case "VITALITY" -> {
@@ -229,8 +257,15 @@ public class StatScreen extends Screen {
             }
             case "PRECISION" -> {
                 double mult = ClassStatManager.getEffectiveRangedMultiplier(data);
-                String tag = (rpgClass == RpgClass.ARCHER && held.getItem() instanceof BowItem) ? " [BOW]" : "";
+                String tag = (rpgClass == RpgClass.ARCHER && holdingRanged) ? " [RANGED]" : "";
                 yield "Ranged " + String.format("%.2fx", mult) + tag;
+            }
+            case "ATTACK_SPEED" -> {
+                int extraDraw = ClassStatManager.getExtraBowDrawTicksPerTick(mc.player, data);
+                String tag = (holdingRanged && extraDraw > 0)
+                        ? " [+" + extraDraw + " RANGED]"
+                        : "";
+                yield "Atk Spd " + fmt(attackSpeed, 2) + tag;
             }
             case "AGILITY" -> {
                 String tag = (rpgClass == RpgClass.ARCHER && dashActive) ? " [DASH]" : "";
@@ -241,15 +276,6 @@ public class StatScreen extends Screen {
                 String tag = (rpgClass == RpgClass.TANK && tauntActive) ? " [TAUNT]"
                         : (rpgClass == RpgClass.ASSASSIN && stealthActive) ? " [STEALTH]" : "";
                 yield "Aggro " + String.format("%.2fx", mult) + tag;
-            }
-            case "MEND" -> {
-                double mult = ClassStatManager.getEffectiveHealingMultiplier(data);
-                if (rpgClass == RpgClass.HEALER) {
-                    float healOut = SkillRegistry.computeHealerHealOutput(data);
-                    String tag = healingCast ? " [CASTING]" : "";
-                    yield "Heal " + String.format("%.2fx", mult) + " (" + fmt(healOut, 1) + " HP)" + tag;
-                }
-                yield "Heal " + String.format("%.2fx", mult);
             }
             default -> "";
         };
@@ -265,19 +291,16 @@ public class StatScreen extends Screen {
         return String.format("%." + decimals + "f", v);
     }
 
-    // ---- Rendering ----
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(g, mouseX, mouseY, partialTick);
         float t = RpgUi.time();
 
-        // Fire flares up while any combat buff is active, then settles back down
         float target = anyBuffActive ? 1.3f : 0.7f;
         fireIntensity += (target - fireIntensity) * 0.08f;
 
         RpgUi.drawPanel(g, left, top, PANEL_W, PANEL_H, t, fireIntensity);
 
-        // Header plank with crossed weapons either side of the title
         int plankX = left + FRAME, plankY = top + FRAME, plankW = PANEL_W - FRAME * 2;
         RpgUi.drawPlank(g, plankX, plankY, plankW, PLANK_H);
         g.renderItem(new ItemStack(Items.IRON_SWORD), plankX + 6, plankY + 3);
@@ -320,7 +343,7 @@ public class StatScreen extends Screen {
             tip.add(Component.literal(nameFor(hovered.type))
                     .withStyle(s -> s.withBold(true).withColor(rgb)).getVisualOrderText());
             tip.addAll(this.font.split(Component.literal(descFor(hovered.type))
-                    .withStyle(s -> s.withColor(0xBBBBBB)), 200));
+                    .withStyle(s -> s.withColor(0xBBBBBB)), 220));
             g.renderTooltip(this.font, tip, mouseX, mouseY);
         }
     }
@@ -330,7 +353,6 @@ public class StatScreen extends Screen {
         int y = boardY + 4;
         int w = boardW - 12;
 
-        // Crimson war-banner strip
         g.fill(x, y, x + w, y + STRIP_H, 0xB0300A0A);
         g.fill(x, y + STRIP_H - 1, x + w, y + STRIP_H, 0xFFB02020);
         g.renderOutline(x, y, w, STRIP_H, 0x55FF5533);
@@ -350,7 +372,6 @@ public class StatScreen extends Screen {
         return false;
     }
 
-    // ---- Stat plaque (drawn manually; the + button is a separate widget) ----
     private class StatRow {
         final int x, y, width;
         final PlayerRpgData.StatType type;
@@ -371,19 +392,16 @@ public class StatScreen extends Screen {
             return mx >= x && mx < x + width - PLUS_SIZE - 8 && my >= y && my < y + ROW_H;
         }
 
-        /** @return true if this row currently shows an active combat buff tag. */
         boolean renderRow(GuiGraphics g, Minecraft mc, PlayerRpgData data, int mx, int my) {
             int color = colorFor(type);
             boolean hover = isOverRow(mx, my);
             String value = valueFor(mc, data, type);
             boolean active = hasActiveTag(value);
 
-            // Wooden plaque
             RpgUi.tile(g, RpgUi.TEX_PLANKS, x, y, width, ROW_H);
             g.fill(x, y, x + width, y + ROW_H, 0xA0000000);
             if (hover) g.fill(x, y, x + width, y + ROW_H, 0x22FFFFFF);
 
-            // Outline: stat color, pulsing orange while a buff is active
             int outline;
             if (active) {
                 float pulse = 0.5f + 0.5f * Mth.sin(RpgUi.time() * 6f);
@@ -395,7 +413,6 @@ public class StatScreen extends Screen {
             g.renderOutline(x, y, width, ROW_H, outline);
             RpgUi.bevel(g, x + 1, y + 1, width - 2, ROW_H - 2, 0x22FFFFFF, 0x66000000);
 
-            // Icon socket
             g.fill(x + 3, y + 2, x + 23, y + ROW_H - 2, 0xCC000000);
             g.renderOutline(x + 3, y + 2, 20, ROW_H - 4, (color & 0x00FFFFFF) | 0xAA000000);
             g.renderItem(icon, x + 5, y + 4);
@@ -414,7 +431,6 @@ public class StatScreen extends Screen {
         }
     }
 
-    // ---- "+" button ----
     private class PlusButton extends AbstractButton {
         private final PlayerRpgData.StatType type;
 
