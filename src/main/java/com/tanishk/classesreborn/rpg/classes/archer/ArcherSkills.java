@@ -91,7 +91,7 @@ public final class ArcherSkills {
         final ResourceKey<Level> dimension;
         final double directionX;
         final double directionZ;
-        final double totalDistance;
+        double totalDistance;
         final double startY;
         final long startTick;
         final long endTick;
@@ -314,6 +314,7 @@ public final class ArcherSkills {
                 player.fallDistance = 0.0f;
                 player.hurtMarked = true;
             } else {
+                slide.totalDistance = slide.movedDistance;
                 player.setDeltaMovement(Vec3.ZERO);
             }
         }

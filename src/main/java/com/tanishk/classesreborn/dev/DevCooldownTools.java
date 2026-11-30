@@ -1,5 +1,6 @@
 package com.tanishk.classesreborn.dev;
 
+import com.tanishk.classesreborn.Config;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.tanishk.classesreborn.network.SyncRpgDataPayload;
@@ -32,11 +33,15 @@ public final class DevCooldownTools {
     }
 
     public static boolean isNoCooldownsEnabled() {
-        return noCooldowns;
+        return isEnabled() && noCooldowns;
     }
 
     public static void setNoCooldownsEnabled(boolean enabled) {
-        noCooldowns = enabled;
+        noCooldowns = isEnabled() && enabled;
+    }
+
+    private static boolean isEnabled() {
+        return Config.ENABLE_DEV_TOOLS.get();
     }
 
     public static void registerPayloads(PayloadRegistrar registrar) {
@@ -53,7 +58,8 @@ public final class DevCooldownTools {
     }
 
     public static void addSkillTreeToggleButton(Consumer<Button> widgetAdder, int x, int y) {
-        Button button = Button.builder(buttonLabel(noCooldowns), btn -> {
+        if (!isEnabled()) return;
+        Button button = Button.builder(buttonLabel(isNoCooldownsEnabled()), btn -> {
             btn.active = false;
             PacketDistributor.sendToServer(new ToggleCooldownPayload(!noCooldowns));
         })
@@ -79,6 +85,7 @@ public final class DevCooldownTools {
     }
 
     public static void registerCommand(LiteralArgumentBuilder<CommandSourceStack> rpgRoot) {
+        if (!isEnabled()) return;
         rpgRoot.then(Commands.literal("dev")
                 .requires(src -> src.hasPermission(2))
                 .then(Commands.literal("nocd")
@@ -119,7 +126,7 @@ public final class DevCooldownTools {
 
     private static void syncStateToAll(MinecraftServer server) {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            PacketDistributor.sendToPlayer(player, new CooldownStatePayload(noCooldowns));
+            PacketDistributor.sendToPlayer(player, new CooldownStatePayload(isNoCooldownsEnabled()));
         }
     }
 
@@ -141,6 +148,10 @@ public final class DevCooldownTools {
         public static void handle(ToggleCooldownPayload payload, IPayloadContext context) {
             context.enqueueWork(() -> {
                 if (!(context.player() instanceof ServerPlayer serverPlayer)) return;
+                if (!isEnabled()) {
+                    PacketDistributor.sendToPlayer(serverPlayer, new CooldownStatePayload(false));
+                    return;
+                }
                 setNoCooldownsEnabled(payload.noCooldownsEnabled);
                 MinecraftServer server = serverPlayer.server;
                 if (payload.noCooldownsEnabled) {
