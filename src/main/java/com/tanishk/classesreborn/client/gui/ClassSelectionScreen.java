@@ -16,6 +16,9 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
 
+import static com.tanishk.classesreborn.client.gui.StoneUi.*;
+
+/** Class selection restyled as a dark carved stone tablet (uses StoneUi). */
 public class ClassSelectionScreen extends Screen {
     // ---- Layout ----
     private static final int PANEL_W = 340;
@@ -24,15 +27,6 @@ public class ClassSelectionScreen extends Screen {
     private static final int LIST_W = 100;
     private static final int ENTRY_H = 24;
     private static final int ENTRY_GAP = 4;
-
-    // ---- Colors (ARGB) ----
-    private static final int COL_PANEL_BG    = 0xE6101018;
-    private static final int COL_PANEL_EDGE  = 0xFF3A3A55;
-    private static final int COL_ACCENT      = 0xFFFFD700;
-    private static final int COL_SECTION_BG  = 0x80000000;
-    private static final int COL_TEXT        = 0xFFE0E0E0;
-    private static final int COL_TEXT_DIM    = 0xFF909090;
-    private static final int COL_BAR_BG      = 0xFF202030;
 
     // ---- Stat bar scaling (tweak to match your balance) ----
     private static final double MAX_HP_BONUS = 20.0;
@@ -51,7 +45,6 @@ public class ClassSelectionScreen extends Screen {
         this.left = (this.width - PANEL_W) / 2;
         this.top = (this.height - PANEL_H) / 2;
 
-        // Class list
         RpgClass[] classes = RpgClass.values();
         int listX = left + PAD;
         int listY = top + 34;
@@ -61,7 +54,6 @@ public class ClassSelectionScreen extends Screen {
                     listX, listY + i * (ENTRY_H + ENTRY_GAP), LIST_W, ENTRY_H, c));
         }
 
-        // Bottom buttons
         int btnY = top + PANEL_H - PAD - 20;
         int infoX = left + PAD + LIST_W + PAD;
         int infoW = PANEL_W - (infoX - left) - PAD;
@@ -85,27 +77,28 @@ public class ClassSelectionScreen extends Screen {
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(g, mouseX, mouseY, partialTick);
 
-        // Panel with border
-        g.fill(left - 1, top - 1, left + PANEL_W + 1, top + PANEL_H + 1, COL_PANEL_EDGE);
-        g.fill(left, top, left + PANEL_W, top + PANEL_H, COL_PANEL_BG);
+        drawTablet(g, left, top, PANEL_W, PANEL_H);
 
-        // Title bar
-        g.fill(left, top, left + PANEL_W, top + 26, 0x40FFFFFF & 0x40FFD700);
-        g.fill(left, top + 26, left + PANEL_W, top + 27, COL_ACCENT);
+        // Title band
+        drawRecess(g, left + 8, top + 8, PANEL_W - 16, 20, STONE_DARK, 4);
 
-        // Info section background
+        // Info section
         int infoX = left + PAD + LIST_W + PAD;
         int infoW = PANEL_W - (infoX - left) - PAD;
-        g.fill(infoX, top + 34, infoX + infoW, top + PANEL_H - PAD - 26, COL_SECTION_BG);
+        drawRecess(g, infoX, top + 34, infoW, (top + PANEL_H - PAD - 26) - (top + 34), STONE_DEEP, 3);
     }
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick); // background + widgets
 
-        // Title
-        g.drawCenteredString(this.font, this.title.copy().withStyle(s -> s.withBold(true)),
-                left + PANEL_W / 2, top + 9, COL_ACCENT);
+        String title = this.title.getString();
+        int tw = this.font.width(title);
+        int tx = left + PANEL_W / 2 - tw / 2;
+        int ty = top + 14;
+        g.drawString(this.font, title, tx + 1, ty + 1, 0xFF000000, false);
+        g.drawString(this.font, Component.literal(title).withStyle(s -> s.withBold(true)),
+                tx, ty, COL_ACCENT, false);
 
         renderInfo(g);
     }
@@ -118,14 +111,15 @@ public class ClassSelectionScreen extends Screen {
         int y = top + 42;
 
         // Class name
-        Component name = Component.translatable("class.classesreborn." + selected.getId())
-                .withStyle(s -> s.withBold(true));
-        g.drawString(this.font, name, x, y, COL_ACCENT, true);
+        String name = Component.translatable("class.classesreborn." + selected.getId()).getString();
+        g.drawString(this.font, Component.literal(name).withStyle(s -> s.withBold(true)),
+                x + 1, y + 1, 0xAA000000, false);
+        g.drawString(this.font, Component.literal(name).withStyle(s -> s.withBold(true)),
+                x, y, COL_ACCENT, false);
         y += 14;
 
-        // Divider
-        g.fill(x, y, x + innerW, y + 1, 0x55FFFFFF);
-        y += 6;
+        drawDivider(g, x, y + 2, innerW);
+        y += 10;
 
         // Wrapped description
         Component desc = Component.translatable("class.classesreborn." + selected.getId() + ".desc");
@@ -136,7 +130,7 @@ public class ClassSelectionScreen extends Screen {
         }
         y += 8;
 
-        // Stat bars
+        // Stat bars (colors muted so they sit in the stone)
         y = drawStat(g, x, y, innerW, "Max HP", formatSigned(selected.getMaxHealthBonus()),
                 selected.getMaxHealthBonus() / MAX_HP_BONUS, 0xFF55DD55);
         y = drawStat(g, x, y, innerW, "Armor", formatSigned(selected.getArmorBonus()),
@@ -147,15 +141,18 @@ public class ClassSelectionScreen extends Screen {
 
     private int drawStat(GuiGraphics g, int x, int y, int w, String label, String value,
                          double fraction, int color) {
+        int c = mute(color);
         g.drawString(this.font, label, x, y, COL_TEXT_DIM, false);
-        g.drawString(this.font, value, x + w - this.font.width(value), y, color, false);
+        g.drawString(this.font, value, x + w - this.font.width(value), y, c, false);
         y += 10;
 
-        int filled = (int) (w * Mth.clamp(fraction, 0.0, 1.0));
-        g.fill(x, y, x + w, y + 5, COL_BAR_BG);
-        g.fill(x, y, x + filled, y + 5, color);
-        g.fill(x, y, x + filled, y + 1, 0x55FFFFFF); // subtle highlight
-        return y + 11;
+        // carved groove
+        g.fill(x, y, x + w, y + 6, STONE_EDGE);
+        g.fill(x + 1, y + 1, x + w - 1, y + 5, 0xFF0E0E10);
+        int filled = (int) ((w - 2) * Mth.clamp(fraction, 0.0, 1.0));
+        g.fill(x + 1, y + 1, x + 1 + filled, y + 5, c);
+        g.fill(x + 1, y + 1, x + 1 + filled, y + 2, shade(c, 40));
+        return y + 12;
     }
 
     private static String formatSigned(double val) {
@@ -200,21 +197,23 @@ public class ClassSelectionScreen extends Screen {
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             boolean isSelected = ClassSelectionScreen.this.selected == this.rpgClass;
+            boolean hot = isHoveredOrFocused();
             int x = getX(), y = getY();
 
-            int bg = isSelected ? 0xFF2E2E4A : (isHoveredOrFocused() ? 0xFF22223A : 0xFF16161F);
-            g.fill(x, y, x + width, y + height, bg);
-
-            // Left accent stripe + outline when selected
             if (isSelected) {
-                g.fill(x, y, x + 3, y + height, COL_ACCENT);
-                g.renderOutline(x, y, width, height, 0xFF6A6A99);
-            } else if (isHoveredOrFocused()) {
-                g.renderOutline(x, y, width, height, 0xFF44445F);
+                // pressed-in slab with a gold rune strip
+                drawRecess(g, x, y, width, height, 0xFF26262B, 3);
+                g.fill(x + 1, y + 1, x + 4, y + height - 1, COL_ACCENT);
+                g.renderOutline(x, y, width, height, 0x99B8983F);
+            } else {
+                drawRaised(g, x, y, width, height, hot ? 0xFF3C3C43 : 0xFF303036, true);
             }
 
-            int textColor = isSelected ? COL_ACCENT : (isHoveredOrFocused() ? 0xFFFFFFFF : COL_TEXT);
-            g.drawString(font, getMessage(), x + 10, y + (height - 8) / 2, textColor, isSelected);
+            int textColor = isSelected ? COL_ACCENT : (hot ? 0xFFF0EADA : COL_TEXT);
+            String label = getMessage().getString();
+            int ty = y + (height - 8) / 2;
+            g.drawString(font, label, x + 11, ty + 1, 0xAA000000, false);
+            g.drawString(font, label, x + 11, ty, textColor, false);
         }
 
         @Override

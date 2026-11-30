@@ -11,7 +11,6 @@ import com.tanishk.classesreborn.rpg.RpgClass;
 import com.tanishk.classesreborn.rpg.skill.Skill;
 import com.tanishk.classesreborn.rpg.skill.SkillRegistry;
 import com.tanishk.classesreborn.rpg.skill.SkillTier;
-import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -20,19 +19,21 @@ import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
 import java.util.List;
 
+import static com.tanishk.classesreborn.client.gui.StoneUi.*;
+
+/** Skill tree restyled as a dark carved stone tablet (uses StoneUi). */
 public class SkillTreeScreen extends Screen {
     // ---- Layout ----
     private static final int PANEL_W = 320;
     private static final int PANEL_H = 244;
-    private static final int FRAME = 8; // stone frame thickness
-    private static final int PLANK_H = 22; // header plank height
+    private static final int FRAME = 8;
+    private static final int PLANK_H = 22;
     private static final int ROW_H = 44;
     private static final int ROW_GAP = 4;
     private static final int PILL_W = 54;
@@ -42,22 +43,9 @@ public class SkillTreeScreen extends Screen {
     /** UI guard only: keep in sync with the server-side max skill level. */
     private static final int MAX_SKILL_LEVEL = 30;
 
-    // ---- Textures (vanilla, so no assets needed). Swap for your own in
-    // assets/classesreborn/textures/gui/ ----
-    private static final ResourceLocation TEX_STONE = ResourceLocation
-            .withDefaultNamespace("textures/block/stone_bricks.png");
-    private static final ResourceLocation TEX_BOARD = ResourceLocation
-            .withDefaultNamespace("textures/block/polished_deepslate.png");
-    private static final ResourceLocation TEX_PLANKS = ResourceLocation
-            .withDefaultNamespace("textures/block/dark_oak_planks.png");
-
-    // ---- Colors (ARGB) ----
-    private static final int COL_ACCENT = 0xFFFFD700;
-    private static final int COL_TEXT = 0xFFE0E0E0;
-    private static final int COL_TEXT_DIM = 0xFF909090;
-    private static final int COL_UNLOCKED = 0xFF55DD55;
-    private static final int COL_AVAILABLE = 0xFFFFD700;
-    private static final int COL_LOCKED = 0xFF6A6A6A;
+    private static final int COL_UNLOCKED = COL_GOOD;
+    private static final int COL_AVAILABLE = COL_ACCENT;
+    private static final int COL_LOCKED = 0xFF66645E;
 
     private final List<SkillRow> rows = new ArrayList<>();
     private int left, top;
@@ -65,7 +53,6 @@ public class SkillTreeScreen extends Screen {
     private int viewTop, viewBottom;
     private double scroll = 0;
     private int lastSnapshot = 0;
-    private float fireIntensity = 0.6f;
 
     public SkillTreeScreen() {
         super(Component.translatable("gui.classesreborn.skills.title"));
@@ -105,30 +92,21 @@ public class SkillTreeScreen extends Screen {
 
         this.lastSnapshot = snapshot(data, rpgClass);
 
-        int rowW = boardW - 12 - 8; // side padding + scrollbar room
-        int maxTier = -1;
+        int rowW = boardW - 12 - 8;
         int i = 0;
         for (Skill skill : SkillRegistry.getForClass(rpgClass)) {
             boolean unlocked = data.isSkillUnlocked(skill.getId());
             int level = unlocked ? Math.max(1, data.getSkillLevel(skill.getId())) : 0;
             boolean canUnlock = !unlocked && data.canUnlockSkill(skill.getId(), skill.getRequiredLevel());
             boolean canUpgrade = unlocked && data.getSkillPoints() > 0 && level < MAX_SKILL_LEVEL;
-            if (unlocked)
-                maxTier = Math.max(maxTier, SkillTier.fromSkillLevel(level).tierIndex());
 
             SkillRow row = new SkillRow(boardX + 6, rowW, i++, skill, level, unlocked, canUnlock, canUpgrade);
             this.rows.add(row);
             this.addWidget(row); // events only; rendered manually inside a scissor
         }
-        // The fire grows stronger as your best skill climbs the tiers
-        this.fireIntensity = maxTier < 0 ? 0.6f : 0.75f + 0.1f * maxTier;
         clampScroll();
     }
 
-    /**
-     * Cheap fingerprint of the data we display, so we can refresh when the server
-     * syncs.
-     */
     private static int snapshot(PlayerRpgData data, RpgClass rpgClass) {
         int h = data.getLevel() * 31 + data.getSkillPoints();
         for (Skill s : SkillRegistry.getForClass(rpgClass)) {
@@ -178,124 +156,32 @@ public class SkillTreeScreen extends Screen {
         return super.mouseScrolled(mx, my, scrollX, scrollY);
     }
 
-    // ---- Drawing helpers ----
-    /**
-     * Tiles a 16x16 texture over a rectangle, trimming edge tiles (no scissor
-     * needed).
-     */
-    private static void tile(GuiGraphics gg, ResourceLocation tex, int x, int y, int w, int h) {
-        for (int ty = y; ty < y + h; ty += 16) {
-            int ch = Math.min(16, y + h - ty);
-            for (int tx = x; tx < x + w; tx += 16) {
-                int cw = Math.min(16, x + w - tx);
-                gg.blit(tex, tx, ty, 0f, 0f, cw, ch, 16, 16);
-            }
-        }
-    }
-
-    private static void bevel(GuiGraphics gg, int x, int y, int w, int h, int light, int dark) {
-        gg.fill(x, y, x + w, y + 1, light);
-        gg.fill(x, y, x + 1, y + h, light);
-        gg.fill(x, y + h - 1, x + w, y + h, dark);
-        gg.fill(x + w - 1, y, x + w, y + h, dark);
-    }
-
-    private static int flameHeight(int pos, float t, float phase, float intensity) {
-        float a = 0.5f + 0.5f * Mth.sin(pos * 0.35f + t * 7f + phase);
-        float b = 0.5f + 0.5f * Mth.sin(pos * 0.9f - t * 11f + phase * 1.7f);
-        return Math.max(2, (int) ((5 + 8 * a + 5 * b) * intensity));
-    }
-
-    /** Vertical flame column growing up (dir=-1) or down (dir=+1) from edgeY. */
-    private static void flameV(GuiGraphics gg, int x, int w, int edgeY, int h, int dir) {
-        layerV(gg, x, w, edgeY, h, dir, 0xB0B01808); // deep red
-        layerV(gg, x, w, edgeY, (int) (h * 0.70f), dir, 0xD8FF5A10); // orange
-        layerV(gg, x, w, edgeY, (int) (h * 0.40f), dir, 0xEEFFC830); // yellow core
-    }
-
-    private static void layerV(GuiGraphics gg, int x, int w, int edgeY, int h, int dir, int color) {
-        if (dir < 0)
-            gg.fill(x, edgeY - h, x + w, edgeY, color);
-        else
-            gg.fill(x, edgeY, x + w, edgeY + h, color);
-    }
-
-    /** Horizontal flame row growing left (dir=-1) or right (dir=+1) from edgeX. */
-    private static void flameH(GuiGraphics gg, int y, int h, int edgeX, int len, int dir) {
-        layerH(gg, y, h, edgeX, len, dir, 0xB0B01808);
-        layerH(gg, y, h, edgeX, (int) (len * 0.70f), dir, 0xD8FF5A10);
-        layerH(gg, y, h, edgeX, (int) (len * 0.40f), dir, 0xEEFFC830);
-    }
-
-    private static void layerH(GuiGraphics gg, int y, int h, int edgeX, int len, int dir, int color) {
-        if (dir < 0)
-            gg.fill(edgeX - len, y, edgeX, y + h, color);
-        else
-            gg.fill(edgeX, y, edgeX + len, y + h, color);
-    }
-
-    private void drawFire(GuiGraphics gg, float t) {
-        final int step = 3;
-        for (int dx = 0; dx < PANEL_W; dx += step) {
-            int x = left + dx;
-            flameV(gg, x, step, top, flameHeight(dx, t, 0f, fireIntensity), -1);
-            flameV(gg, x, step, top + PANEL_H,
-                    (int) (flameHeight(dx, t, 2.1f, fireIntensity) * 0.55f), +1);
-        }
-        for (int dy = 0; dy < PANEL_H; dy += step) {
-            int y = top + dy;
-            flameH(gg, y, step, left, (int) (flameHeight(dy, t, 4.2f, fireIntensity) * 0.6f), -1);
-            flameH(gg, y, step, left + PANEL_W, (int) (flameHeight(dy, t, 6.3f, fireIntensity) * 0.6f), +1);
-        }
-
-        // Rising embers
-        for (int i = 0; i < 14; i++) {
-            float seed = i * 0.6180339f;
-            float phase = (t * 0.5f + seed) % 1f;
-            float px = left + ((seed * 7.13f) % 1f) * PANEL_W + Mth.sin(t * 3f + i) * 4f;
-            float py = top - 6 - phase * 46f;
-            int alpha = (int) (255 * (1f - phase));
-            gg.fill((int) px, (int) py, (int) px + 2, (int) py + 2, (alpha << 24) | 0xFFB040);
-        }
-    }
-
     // ---- Rendering ----
     @Override
     public void renderBackground(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(gg, mouseX, mouseY, partialTick);
-        float t = (Util.getMillis() % 100_000L) / 1000f;
 
-        // 1. Fire behind the panel
-        drawFire(gg, t);
+        drawTablet(gg, left, top, PANEL_W, PANEL_H);
 
-        // 2. Stone frame
-        tile(gg, TEX_STONE, left, top, PANEL_W, PANEL_H);
-        gg.fill(left, top, left + PANEL_W, top + PANEL_H, 0x55000000);
-        bevel(gg, left, top, PANEL_W, PANEL_H, 0x66FFFFFF, 0xAA000000);
+        // header band
+        int hx = left + FRAME, hy = top + FRAME, hw = PANEL_W - FRAME * 2;
+        drawRecess(gg, hx, hy, hw, PLANK_H, STONE_DARK, 4);
 
-        // 3. Wooden header plank
-        int plankX = left + FRAME, plankY = top + FRAME, plankW = PANEL_W - FRAME * 2;
-        tile(gg, TEX_PLANKS, plankX, plankY, plankW, PLANK_H);
-        gg.fill(plankX, plankY, plankX + plankW, plankY + PLANK_H, 0x66000000);
-        bevel(gg, plankX, plankY, plankW, PLANK_H, 0x55FFFFFF, 0xAA000000);
-        gg.drawCenteredString(this.font, this.title.copy().withStyle(s -> s.withBold(true)),
-                left + PANEL_W / 2, plankY + (PLANK_H - 8) / 2, COL_ACCENT);
+        String title = this.title.getString();
+        int tw = this.font.width(title);
+        int tx = left + PANEL_W / 2 - tw / 2;
+        int ty = hy + (PLANK_H - 8) / 2;
+        gg.drawString(this.font, title, tx + 1, ty + 1, 0xFF000000, false);
+        gg.drawString(this.font, Component.literal(title).withStyle(s -> s.withBold(true)),
+                tx, ty, COL_ACCENT, false);
 
-        // 4. Recessed board
-        tile(gg, TEX_BOARD, boardX, boardY, boardW, boardH);
-        gg.fill(boardX, boardY, boardX + boardW, boardY + boardH, 0x80000000);
-        bevel(gg, boardX, boardY, boardW, boardH, 0xAA000000, 0x44FFFFFF); // inverted = sunken
-
-        // 5. Glowing rim
-        float pulse = 0.5f + 0.5f * Mth.sin(t * 4f);
-        int glow = 0xFF000000 | (255 << 16) | ((int) (100 + 80 * pulse) << 8) | 20;
-        gg.renderOutline(left - 1, top - 1, PANEL_W + 2, PANEL_H + 2, glow);
-        gg.renderOutline(left, top, PANEL_W, PANEL_H, (glow & 0x00FFFFFF) | 0x88000000);
+        // board
+        drawRecess(gg, boardX, boardY, boardW, boardH, STONE_DEEP, 3);
     }
 
     @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-        super.render(gg, mouseX, mouseY, partialTick); // background + Done button
+        super.render(gg, mouseX, mouseY, partialTick);
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null)
@@ -305,7 +191,7 @@ public class SkillTreeScreen extends Screen {
 
         if (rpgClass == null) {
             gg.drawCenteredString(this.font, "No class selected yet. Use your Class Book!",
-                    left + PANEL_W / 2, boardY + boardH / 2 - 4, 0xFFFF7070);
+                    left + PANEL_W / 2, boardY + boardH / 2 - 4, 0xFFC27070);
             return;
         }
 
@@ -322,7 +208,6 @@ public class SkillTreeScreen extends Screen {
 
         renderScrollbar(gg);
 
-        // Tooltip for hovered skill
         for (SkillRow row : rows) {
             if (row.isMouseOver(mouseX, mouseY)) {
                 gg.renderComponentTooltip(this.font, tooltipFor(row), mouseX, mouseY);
@@ -365,7 +250,7 @@ public class SkillTreeScreen extends Screen {
         SkillTier nextTier = SkillTier.fromSkillLevel(nextLevel);
         boolean tierUp = nextTier != tier;
         tip.add(Component.literal(String.format("Next: Lv. %d %s (x%.2f)%s", nextLevel,
-                nextTier.getDisplayName(), nextTier.getPowerMultiplier(), tierUp ? " — TIER UP" : ""))
+                        nextTier.getDisplayName(), nextTier.getPowerMultiplier(), tierUp ? " — TIER UP" : ""))
                 .withStyle(s -> s.withColor(nextTier.getColor() & 0xFFFFFF)));
         String nextScaling = scalingPreview(row.skill.getId(), nextLevel, nextTier, data);
         if (!nextScaling.isEmpty()) tip.add(Component.literal("Next effect: " + nextScaling));
@@ -418,17 +303,16 @@ public class SkillTreeScreen extends Screen {
         int x = boardX + 6;
         int y = boardY + 4;
         int w = boardW - 12;
-        gg.fill(x, y, x + w, y + 18, 0x90000000);
-        gg.renderOutline(x, y, w, 18, 0x44FFFFFF);
+        drawRecess(gg, x, y, w, 18, STONE_DARK, 4);
 
-        gg.drawString(this.font, rpgClass.getDisplayName(), x + 6, y + 5, COL_ACCENT, true);
+        drawEngraved(gg, this.font, rpgClass.getDisplayName().getString(), x + 8, y + 5, COL_ACCENT);
 
         String lvl = "Lv. " + data.getLevel();
         String sp = "SP: " + data.getSkillPoints();
         int spColor = data.getSkillPoints() > 0 ? COL_UNLOCKED : COL_TEXT_DIM;
         int spW = this.font.width(sp);
-        gg.drawString(this.font, sp, x + w - 6 - spW, y + 5, spColor, false);
-        gg.drawString(this.font, lvl, x + w - 6 - spW - 14 - this.font.width(lvl), y + 5, COL_TEXT, false);
+        drawEngraved(gg, this.font, sp, x + w - 8 - spW, y + 5, spColor);
+        drawEngraved(gg, this.font, lvl, x + w - 8 - spW - 14 - this.font.width(lvl), y + 5, COL_TEXT);
     }
 
     private void renderScrollbar(GuiGraphics gg) {
@@ -437,11 +321,12 @@ public class SkillTreeScreen extends Screen {
             return;
         int trackX = boardX + boardW - 8;
         int trackH = viewBottom - viewTop;
-        gg.fill(trackX, viewTop, trackX + 3, viewBottom, 0xFF101018);
+        gg.fill(trackX - 1, viewTop, trackX + 4, viewBottom, STONE_EDGE);
+        gg.fill(trackX, viewTop, trackX + 3, viewBottom, 0xFF0E0E10);
 
         int thumbH = Math.max(14, (int) ((float) trackH * trackH / contentHeight()));
         int thumbY = viewTop + (int) ((trackH - thumbH) * (scroll / max));
-        gg.fill(trackX, thumbY, trackX + 3, thumbY + thumbH, 0xFFFF9030);
+        drawRaised(gg, trackX - 1, thumbY, 5, thumbH, 0xFF4A4A52, true);
     }
 
     @Override
@@ -449,7 +334,7 @@ public class SkillTreeScreen extends Screen {
         return false;
     }
 
-    // ---- Skill plaque widget ----
+    // ---- Skill slab widget ----
     private class SkillRow extends AbstractButton {
         final int index;
         final Skill skill;
@@ -458,7 +343,7 @@ public class SkillTreeScreen extends Screen {
         final boolean unlocked, canUnlock, canUpgrade;
 
         SkillRow(int x, int w, int index, Skill skill, int level,
-                boolean unlocked, boolean canUnlock, boolean canUpgrade) {
+                 boolean unlocked, boolean canUnlock, boolean canUpgrade) {
             super(x, 0, w, ROW_H, skill.getDisplayName());
             this.index = index;
             this.skill = skill;
@@ -467,7 +352,7 @@ public class SkillTreeScreen extends Screen {
             this.unlocked = unlocked;
             this.canUnlock = canUnlock;
             this.canUpgrade = canUpgrade;
-            this.active = unlocked || canUnlock; // locked plaques aren't clickable
+            this.active = unlocked || canUnlock;
         }
 
         private boolean inViewport(double my) {
@@ -567,48 +452,54 @@ public class SkillTreeScreen extends Screen {
             int x = getX(), y = getY();
             Minecraft mc = Minecraft.getInstance();
             PlayerRpgData data = mc.player != null ? PlayerRpgData.get(mc.player) : null;
-            boolean hover = this.active && this.isHovered();
+            boolean hover = this.active && this.isHovered() && inViewport(mouseY);
             int tierColor = unlocked ? tier.getColor() : (canUnlock ? COL_AVAILABLE : COL_LOCKED);
 
-            // Wooden plaque
-            tile(gg, TEX_PLANKS, x, y, width, height);
-            gg.fill(x, y, x + width, y + height, unlocked || canUnlock ? 0x88000000 : 0xB0000000);
-            if (hover)
-                gg.fill(x, y, x + width, y + height, 0x22FFFFFF);
-            gg.renderOutline(x, y, width, height, (tierColor & 0x00FFFFFF) | (hover ? 0xFF000000 : 0xCC000000));
-            bevel(gg, x + 1, y + 1, width - 2, height - 2, 0x22FFFFFF, 0x66000000);
+            // carved stone slab
+            int slabBase = (unlocked || canUnlock) ? (hover ? 0xFF2A2A2F : STONE_DARK) : 0xFF18181B;
+            drawRecess(gg, x, y, width, height, slabBase, 3);
 
-            // Pinned nails
-            nail(gg, x + 4, y + 4);
-            nail(gg, x + width - 6, y + 4);
+            // tier rune strip along the left edge (muted, no glow)
+            if (unlocked || canUnlock) {
+                gg.fill(x + 1, y + 1, x + 4, y + height - 1, mute(tierColor));
+                gg.fill(x + 1, y + 1, x + 2, y + height - 1, tierColor);
+            }
+
+            drawSmallRivet(gg, x + 7, y + 4);
+            drawSmallRivet(gg, x + width - 10, y + 4);
 
             // Name
-            int nameColor = this.active ? 0xFFFFFFFF : COL_TEXT_DIM;
-            gg.drawString(font, getMessage(), x + 12, y + 6, nameColor, true);
+            int nameColor = this.active ? COL_TEXT : COL_TEXT_DIM;
+            String nm = getMessage().getString();
+            gg.drawString(font, nm, x + 15, y + 7, 0xAA000000, false);
+            gg.drawString(font, nm, x + 15, y + 6, nameColor, false);
 
             // Subline
             if (unlocked) {
                 String sub = String.format("%s  Lv.%d  x%.2f", tier.getDisplayName(), level, tier.getPowerMultiplier());
-                gg.drawString(font, sub, x + 12, y + 18, tier.getColor(), false);
+                gg.drawString(font, sub, x + 15, y + 18, tier.getColor(), false);
 
-                // Progress through the current tier (5 levels per tier)
+                // progress through current tier, as a carved groove
                 float progress = tier == SkillTier.MYTHIC ? 1f : ((level - 1) % 5 + 1) / 5f;
                 int barW = 90;
-                gg.fill(x + 12, y + 38, x + 12 + barW, y + 41, 0xAA000000);
-                gg.fill(x + 12, y + 38, x + 12 + (int) (barW * progress), y + 41, tier.getColor());
+                gg.fill(x + 14, y + 37, x + 15 + barW, y + 42, STONE_EDGE);
+                gg.fill(x + 15, y + 38, x + 14 + barW, y + 41, 0xFF0E0E10);
+                int fillW = (int) ((barW - 1) * progress);
+                gg.fill(x + 15, y + 38, x + 15 + fillW, y + 41, mute(tier.getColor()));
+                gg.fill(x + 15, y + 38, x + 15 + fillW, y + 39, tier.getColor());
                 if (data != null) {
                     int unbound = unboundSlot(data);
                     if (unbound >= 0) gg.drawString(font, "[Unbound] Slot " + (unbound + 1),
-                            x + 12, y + 28, 0xFFFF6655, true);
+                            x + 15, y + 28, 0xFFC86555, false);
                 }
             } else if (canUnlock) {
-                gg.drawString(font, "Ready to unlock (1 SP)", x + 12, y + 18, COL_AVAILABLE, false);
+                gg.drawString(font, "Ready to unlock (1 SP)", x + 15, y + 18, COL_AVAILABLE, false);
             } else {
                 int requiredLevel = skill.getRequiredLevel() + (data == null ? 0 : data.getUnlockedSkillCount());
-                gg.drawString(font, "Requires Lv. " + requiredLevel, x + 12, y + 18, COL_LOCKED, false);
+                gg.drawString(font, "Requires Lv. " + requiredLevel, x + 15, y + 18, COL_LOCKED, false);
             }
 
-            // Active slot buttons (G, R, C) for unlocked skills
+            // Active slot buttons
             if (unlocked) {
                 String[] slotLabels = {"G", "R", "C", "H"};
                 int sy = slotBtnY();
@@ -616,45 +507,44 @@ public class SkillTreeScreen extends Screen {
                     int sx = slotBtnX(slot);
                     boolean equipped = data != null && skill.getId().equals(SkillRegistry.getActiveSlotSkillId(data, slot));
                     boolean slotHover = inViewport(mouseY) && mouseX >= sx && mouseX < sx + 14 && mouseY >= sy && mouseY < sy + 14;
-                    int sbg = equipped ? 0xFF2E6B2E : (slotHover ? 0xFF444455 : 0xFF252530);
-                    int sOutline = equipped ? COL_ACCENT : (slotHover ? 0xAAFFFFFF : 0x55FFFFFF);
-                    gg.fill(sx, sy, sx + 14, sy + 14, sbg);
-                    gg.renderOutline(sx, sy, 14, 14, sOutline);
-                    gg.drawCenteredString(font, slotLabels[slot], sx + 7, sy + 3, equipped ? COL_ACCENT : 0xFFE0E0E0);
+                    if (equipped) {
+                        // pressed-in, gold-engraved
+                        drawRecess(gg, sx, sy, 14, 14, 0xFF1A1A1D, 2);
+                        gg.renderOutline(sx, sy, 14, 14, 0xAAB8983F);
+                    } else {
+                        drawRaised(gg, sx, sy, 14, 14, slotHover ? 0xFF4A4A52 : 0xFF38383E, true);
+                    }
+                    gg.drawCenteredString(font, slotLabels[slot], sx + 7, sy + 3,
+                            equipped ? COL_ACCENT : COL_TEXT);
                 }
             }
 
-            // Upgrade "+" / MAX (unlocked only)
+            // Upgrade "+" / MAX
             if (unlocked) {
                 if (level >= MAX_SKILL_LEVEL) {
                     String max = "MAX";
-                    gg.drawString(font, max, plusX() + PLUS_SIZE - font.width(max), plusY() + 4, COL_AVAILABLE, true);
+                    gg.drawString(font, max, plusX() + PLUS_SIZE - font.width(max), plusY() + 4, COL_AVAILABLE, false);
                 } else {
                     boolean plusHover = canUpgrade && mouseX >= plusX() && mouseX < plusX() + PLUS_SIZE
                             && mouseY >= plusY() && mouseY < plusY() + PLUS_SIZE && inViewport(mouseY);
-                    int pbg = !canUpgrade ? 0xFF2A2A2A : (plusHover ? 0xFF3C8F3C : 0xFF2E6B2E);
-                    gg.fill(plusX(), plusY(), plusX() + PLUS_SIZE, plusY() + PLUS_SIZE, pbg);
-                    gg.renderOutline(plusX(), plusY(), PLUS_SIZE, PLUS_SIZE, canUpgrade ? 0x88FFFFFF : 0x33FFFFFF);
-                    gg.drawCenteredString(font, "+", plusX() + PLUS_SIZE / 2, plusY() + 4,
-                            canUpgrade ? 0xFFFFFFFF : COL_TEXT_DIM);
+                    int face = !canUpgrade ? 0xFF222225 : (plusHover ? 0xFF4A4A52 : 0xFF38383E);
+                    drawRaised(gg, plusX(), plusY(), PLUS_SIZE, PLUS_SIZE, face, canUpgrade);
+                    int pc = !canUpgrade ? 0xFF55534E : (plusHover ? 0xFFF0D98A : COL_ACCENT);
+                    int cx = plusX() + PLUS_SIZE / 2, cy = plusY() + PLUS_SIZE / 2;
+                    gg.fill(cx - 3, cy, cx + 4, cy + 1, pc);
+                    gg.fill(cx, cy - 3, cx + 1, cy + 4, pc);
                 }
             }
 
             // Action pill
             String label = unlocked ? "Cast" : (canUnlock ? "Unlock" : "Locked");
             int pillY = y + (height - PILL_H) / 2;
-            int pillBg = unlocked ? (hover ? 0xFF3C8F3C : 0xFF2E6B2E)
-                    : canUnlock ? (hover ? 0xFFB39700 : 0xFF8A7500)
-                            : 0xFF2A2A2A;
-            gg.fill(pillX(), pillY, pillX() + PILL_W, pillY + PILL_H, pillBg);
-            gg.renderOutline(pillX(), pillY, PILL_W, PILL_H, 0x55FFFFFF);
+            int pillFace = unlocked ? (hover ? 0xFF4C6246 : 0xFF3A4A36)
+                    : canUnlock ? (hover ? 0xFF77622B : 0xFF5C4C22)
+                    : 0xFF222225;
+            drawRaised(gg, pillX(), pillY, PILL_W, PILL_H, pillFace, this.active);
             gg.drawCenteredString(font, label, pillX() + PILL_W / 2, pillY + 4,
-                    this.active ? 0xFFFFFFFF : COL_TEXT_DIM);
-        }
-
-        private void nail(GuiGraphics gg, int nx, int ny) {
-            gg.fill(nx + 1, ny + 1, nx + 3, ny + 3, 0xAA000000); // shadow
-            gg.fill(nx, ny, nx + 2, ny + 2, 0xFFB8B8B8);
+                    this.active ? COL_TEXT : COL_TEXT_DIM);
         }
 
         @Override

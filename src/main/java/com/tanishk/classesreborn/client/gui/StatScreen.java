@@ -17,7 +17,6 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.BowItem;
@@ -31,21 +30,33 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+/**
+ * Stat screen restyled as a dark carved stone tablet.
+ * Fully self-contained drawing (no RpgUi / fire effects, no textures needed).
+ */
 public class StatScreen extends Screen {
     private static final int PANEL_W = 356;
     private static final int PANEL_H = 292;
     private static final int FRAME = 8;
-    private static final int PLANK_H = 22;
+    private static final int PLANK_H = 22;   // header band height
     private static final int STRIP_H = 22;
     private static final int ROW_H = 24;
     private static final int ROW_GAP = 3;
     private static final int PLUS_SIZE = 16;
 
-    private static final int COL_ACCENT   = 0xFFFFD700;
-    private static final int COL_TEXT     = 0xFFE0E0E0;
-    private static final int COL_TEXT_DIM = 0xFF909090;
-    private static final int COL_GOOD     = 0xFF55DD55;
-    private static final int COL_ACTIVE   = 0xFFFFAA33;
+    // Stone palette
+    private static final int STONE_BASE   = 0xFF2C2C30;
+    private static final int STONE_DARK   = 0xFF1E1E22;
+    private static final int STONE_DEEP   = 0xFF141417;
+    private static final int STONE_LIGHT  = 0xFF52525A;
+    private static final int STONE_EDGE   = 0xFF08080A;
+
+    // Text palette (chalky / engraved)
+    private static final int COL_ACCENT   = 0xFFD2B15E; // aged gold rune
+    private static final int COL_TEXT     = 0xFFD2CCBC; // pale limestone
+    private static final int COL_TEXT_DIM = 0xFF7C7A72;
+    private static final int COL_GOOD     = 0xFF9CCB7E;
+    private static final int COL_ACTIVE   = 0xFFE6C877;
 
     private static final List<PlayerRpgData.StatType> DISPLAY_ORDER = orderedStatTypes();
 
@@ -53,13 +64,145 @@ public class StatScreen extends Screen {
     private int left, top;
     private int boardX, boardY, boardW, boardH;
     private int lastSnapshot = 0;
-
-    private float fireIntensity = 0.7f;
-    private boolean anyBuffActive = false;
+    private StatRow hoveredRow = null;
 
     public StatScreen() {
         super(Component.literal("Character Stats"));
     }
+
+    // ------------------------------------------------------------------
+    // Stone drawing helpers
+    // ------------------------------------------------------------------
+
+    private static int hash(int x, int y) {
+        int h = x * 73856093 ^ y * 19349663;
+        h ^= h >>> 13;
+        h *= 0x5bd1e995;
+        h ^= h >>> 15;
+        return h;
+    }
+
+    private static int shade(int argb, int d) {
+        int r = Math.max(0, Math.min(255, ((argb >> 16) & 0xFF) + d));
+        int gr = Math.max(0, Math.min(255, ((argb >> 8) & 0xFF) + d));
+        int b = Math.max(0, Math.min(255, (argb & 0xFF) + d));
+        return 0xFF000000 | (r << 16) | (gr << 8) | b;
+    }
+
+    private static int mute(int argb) {
+        // pull saturated stat colours toward stone grey so nothing glows
+        int r = (argb >> 16) & 0xFF, g = (argb >> 8) & 0xFF, b = argb & 0xFF;
+        int gray = 150;
+        r = (r * 6 + gray * 4) / 10;
+        g = (g * 6 + gray * 4) / 10;
+        b = (b * 6 + gray * 4) / 10;
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    /** Mottled stone: blocks of slightly varied grey plus sparse chips. Stable per position. */
+    private static void drawStone(GuiGraphics g, int x, int y, int w, int h, int base, int variance) {
+        final int cell = 6;
+        for (int cy = 0; cy < h; cy += cell) {
+            for (int cx = 0; cx < w; cx += cell) {
+                int hv = hash(cx, cy);
+                int d = (hv & 0xFF) % (variance * 2 + 1) - variance;
+                int x0 = x + cx, y0 = y + cy;
+                g.fill(x0, y0, Math.min(x0 + cell, x + w), Math.min(y0 + cell, y + h), shade(base, d));
+                // sparse chip / grain
+                int sv = (hv >>> 8) & 0xFF;
+                if (sv < 90) {
+                    int px = x0 + (sv % cell), py = y0 + ((sv / 7) % cell);
+                    if (px < x + w && py < y + h) {
+                        g.fill(px, py, px + 1, py + 1, shade(base, (sv & 1) == 0 ? variance + 6 : -variance - 6));
+                    }
+                }
+            }
+        }
+    }
+
+    private static void drawCrack(GuiGraphics g, int x, int y, int[] steps, int color) {
+        // steps: pairs of (dx, dy) lengths, drawn as a jagged 1px line
+        int cx = x, cy = y;
+        for (int i = 0; i + 1 < steps.length; i += 2) {
+            int dx = steps[i], dy = steps[i + 1];
+            g.fill(Math.min(cx, cx + dx), Math.min(cy, cy + dy),
+                    Math.max(cx, cx + dx) + 1, Math.max(cy, cy + dy) + 1, color);
+            cx += dx;
+            cy += dy;
+        }
+    }
+
+    private static void drawRivet(GuiGraphics g, int x, int y) {
+        g.fill(x, y, x + 7, y + 7, STONE_EDGE);
+        g.fill(x + 1, y + 1, x + 6, y + 6, 0xFF3A3A40);
+        g.fill(x + 1, y + 1, x + 5, y + 2, 0xFF6A6A72);
+        g.fill(x + 1, y + 1, x + 2, y + 5, 0xFF6A6A72);
+        g.fill(x + 4, y + 4, x + 6, y + 6, 0xFF222226);
+    }
+
+    private static void drawTablet(GuiGraphics g, int x, int y, int w, int h) {
+        // outer shadow + body
+        g.fill(x - 2, y - 2, x + w + 2, y + h + 2, 0x66000000);
+        g.fill(x, y, x + w, y + h, STONE_EDGE);
+        drawStone(g, x + 1, y + 1, w - 2, h - 2, STONE_BASE, 7);
+
+        // chiseled outer bevel
+        g.fill(x + 1, y + 1, x + w - 1, y + 2, STONE_LIGHT);
+        g.fill(x + 1, y + 1, x + 2, y + h - 1, STONE_LIGHT);
+        g.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, STONE_DEEP);
+        g.fill(x + w - 2, y + 1, x + w - 1, y + h - 1, STONE_DEEP);
+
+        // inner carved groove
+        int gi = 4;
+        g.renderOutline(x + gi, y + gi, w - gi * 2, h - gi * 2, STONE_EDGE);
+        g.renderOutline(x + gi + 1, y + gi + 1, w - gi * 2 - 2, h - gi * 2 - 2, 0x553A3A42);
+
+        // hairline cracks
+        int crack = 0x55000000;
+        drawCrack(g, x + 40, y + 2, new int[]{0, 6, 5, 0, 0, 7, -3, 0, 0, 5}, crack);
+        drawCrack(g, x + w - 70, y + h - 2, new int[]{0, -5, -4, 0, 0, -8, 3, 0, 0, -4}, crack);
+        drawCrack(g, x + 2, y + h - 90, new int[]{5, 0, 0, 3, 6, 0}, crack);
+
+        // corner rivets
+        drawRivet(g, x + 7, y + 7);
+        drawRivet(g, x + w - 14, y + 7);
+        drawRivet(g, x + 7, y + h - 14);
+        drawRivet(g, x + w - 14, y + h - 14);
+    }
+
+    /** A slab pressed into the stone (dark top/left, lit bottom/right). */
+    private static void drawRecess(GuiGraphics g, int x, int y, int w, int h, int base, int variance) {
+        drawStone(g, x, y, w, h, base, variance);
+        g.fill(x, y, x + w, y + 1, STONE_EDGE);
+        g.fill(x, y, x + 1, y + h, STONE_EDGE);
+        g.fill(x, y + h - 1, x + w, y + h, 0xFF45454C);
+        g.fill(x + w - 1, y, x + w, y + h, 0xFF45454C);
+        // soft inner shadow
+        g.fill(x + 1, y + 1, x + w - 1, y + 3, 0x44000000);
+        g.fill(x + 1, y + 1, x + 3, y + h - 1, 0x33000000);
+    }
+
+    /** A thin engraved divider with a diamond in the middle. */
+    private static void drawDivider(GuiGraphics g, int x, int y, int w) {
+        int cx = x + w / 2;
+        g.fill(x, y, cx - 6, y + 1, STONE_EDGE);
+        g.fill(x, y + 1, cx - 6, y + 2, 0xFF4A4A52);
+        g.fill(cx + 6, y, x + w, y + 1, STONE_EDGE);
+        g.fill(cx + 6, y + 1, x + w, y + 2, 0xFF4A4A52);
+        g.fill(cx - 1, y - 2, cx + 2, y + 4, COL_ACCENT);
+        g.fill(cx - 3, y, cx + 4, y + 2, COL_ACCENT);
+        g.fill(cx - 1, y - 1, cx + 1, y + 1, 0xFF6B5A2A);
+    }
+
+    /** Text that looks chiselled: dark offset below, light edge above. */
+    private void drawEngraved(GuiGraphics g, String text, int x, int y, int color) {
+        g.drawString(this.font, text, x, y + 1, 0xAA000000, false);
+        g.drawString(this.font, text, x, y, color, false);
+    }
+
+    // ------------------------------------------------------------------
+    // Original logic
+    // ------------------------------------------------------------------
 
     private static List<PlayerRpgData.StatType> orderedStatTypes() {
         List<PlayerRpgData.StatType> ordered = new ArrayList<>(List.of(PlayerRpgData.StatType.values()));
@@ -119,7 +262,7 @@ public class StatScreen extends Screen {
 
         this.lastSnapshot = snapshot(mc, data);
 
-        int rowsTop = boardY + 4 + STRIP_H + 6;
+        int rowsTop = boardY + 4 + STRIP_H + 10;
         int rowW = boardW - 12;
         List<PlayerRpgData.StatType> classStats = DISPLAY_ORDER.stream()
                 .filter(stat -> ClassStatManager.supportsStat(data.getSelectedClass(), stat)).toList();
@@ -320,29 +463,51 @@ public class StatScreen extends Screen {
         return String.format("%." + decimals + "f", v);
     }
 
+    // ------------------------------------------------------------------
+    // Rendering
+    // ------------------------------------------------------------------
+
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(g, mouseX, mouseY, partialTick);
-        float t = RpgUi.time();
 
-        float target = anyBuffActive ? 1.3f : 0.7f;
-        fireIntensity += (target - fireIntensity) * 0.08f;
+        drawTablet(g, left, top, PANEL_W, PANEL_H);
 
-        RpgUi.drawPanel(g, left, top, PANEL_W, PANEL_H, t, fireIntensity);
+        // header band: carved lintel
+        int hx = left + FRAME, hy = top + FRAME, hw = PANEL_W - FRAME * 2;
+        drawRecess(g, hx, hy, hw, PLANK_H, STONE_DARK, 4);
+        g.renderItem(new ItemStack(Items.IRON_SWORD), hx + 6 + 60, hy + 3);
+        g.renderItem(new ItemStack(Items.IRON_AXE), hx + hw - 22, hy + 3);
 
-        int plankX = left + FRAME, plankY = top + FRAME, plankW = PANEL_W - FRAME * 2;
-        RpgUi.drawPlank(g, plankX, plankY, plankW, PLANK_H);
-        g.renderItem(new ItemStack(Items.IRON_SWORD), plankX + 6, plankY + 3);
-        g.renderItem(new ItemStack(Items.IRON_AXE), plankX + plankW - 22, plankY + 3);
-        g.drawCenteredString(this.font, this.title.copy().withStyle(s -> s.withBold(true)),
-                left + PANEL_W / 2, plankY + (PLANK_H - 8) / 2, COL_ACCENT);
+        String title = this.title.getString();
+        int tw = this.font.width(title);
+        int tx = left + PANEL_W / 2 - tw / 2;
+        int ty = hy + (PLANK_H - 8) / 2;
+        g.drawString(this.font, title, tx + 1, ty + 1, 0xFF000000, false);
+        g.drawString(this.font, Component.literal(title).withStyle(s -> s.withBold(true)),
+                tx, ty, COL_ACCENT, false);
 
-        RpgUi.drawBoard(g, boardX, boardY, boardW, boardH);
+        // main board: deeper recess
+        drawRecess(g, boardX, boardY, boardW, boardH, STONE_DEEP, 3);
+
+        // Strip + rows are drawn HERE (before widgets) so the "+" buttons render on top of them.
+        hoveredRow = null;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) return;
+        PlayerRpgData data = PlayerRpgData.get(mc.player);
+        RpgClass rpgClass = data.getSelectedClass();
+        if (rpgClass == null) return;
+
+        renderStatsStrip(g, data, rpgClass);
+        for (StatRow row : rows) {
+            row.renderRow(g, mc, data, mouseX, mouseY);
+            if (row.isOverRow(mouseX, mouseY)) hoveredRow = row;
+        }
     }
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.render(g, mouseX, mouseY, partialTick);
+        super.render(g, mouseX, mouseY, partialTick); // background (strip + rows) then widgets
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
@@ -351,28 +516,18 @@ public class StatScreen extends Screen {
 
         if (rpgClass == null) {
             g.drawCenteredString(this.font, "No class selected yet. Use your Class Tome!",
-                    left + PANEL_W / 2, boardY + boardH / 2 - 4, 0xFFFF7070);
-            anyBuffActive = false;
+                    left + PANEL_W / 2, boardY + boardH / 2 - 4, 0xFFC27070);
             return;
         }
 
-        renderStatsStrip(g, data, rpgClass);
-
-        boolean anyActive = false;
-        StatRow hovered = null;
-        for (StatRow row : rows) {
-            if (row.renderRow(g, mc, data, mouseX, mouseY)) anyActive = true;
-            if (row.isOverRow(mouseX, mouseY)) hovered = row;
-        }
-        this.anyBuffActive = anyActive;
-
+        StatRow hovered = this.hoveredRow;
         if (hovered != null) {
             List<FormattedCharSequence> tip = new ArrayList<>();
-            int rgb = colorFor(hovered.type) & 0xFFFFFF;
+            int rgb = mute(colorFor(hovered.type)) & 0xFFFFFF;
             tip.add(Component.literal(nameFor(hovered.type))
                     .withStyle(s -> s.withBold(true).withColor(rgb)).getVisualOrderText());
             tip.addAll(this.font.split(Component.literal(descFor(hovered.type, data.getSelectedClass()))
-                    .withStyle(s -> s.withColor(0xBBBBBB)), 220));
+                    .withStyle(s -> s.withColor(0xBBB6A6)), 220));
             g.renderTooltip(this.font, tip, mouseX, mouseY);
         }
     }
@@ -382,18 +537,18 @@ public class StatScreen extends Screen {
         int y = boardY + 4;
         int w = boardW - 12;
 
-        g.fill(x, y, x + w, y + STRIP_H, 0xB0300A0A);
-        g.fill(x, y + STRIP_H - 1, x + w, y + STRIP_H, 0xFFB02020);
-        g.renderOutline(x, y, w, STRIP_H, 0x55FF5533);
+        drawRecess(g, x, y, w, STRIP_H, STONE_DARK, 4);
 
-        g.drawString(this.font, rpgClass.getDisplayName(), x + 8, y + 7, COL_ACCENT, true);
+        drawEngraved(g, rpgClass.getDisplayName().getString(), x + 8, y + 7, COL_ACCENT);
 
         int points = data.getStatPoints();
         String pts = "Stat Points: " + points;
         String lvl = "Lv. " + data.getLevel();
         int ptsW = this.font.width(pts);
-        g.drawString(this.font, pts, x + w - 8 - ptsW, y + 7, points > 0 ? COL_GOOD : COL_TEXT_DIM, false);
-        g.drawString(this.font, lvl, x + w - 8 - ptsW - 14 - this.font.width(lvl), y + 7, COL_TEXT, false);
+        drawEngraved(g, pts, x + w - 8 - ptsW, y + 7, points > 0 ? COL_GOOD : COL_TEXT_DIM);
+        drawEngraved(g, lvl, x + w - 8 - ptsW - 14 - this.font.width(lvl), y + 7, COL_TEXT);
+
+        drawDivider(g, x + 20, y + STRIP_H + 4, w - 40);
     }
 
     @Override
@@ -422,37 +577,35 @@ public class StatScreen extends Screen {
         }
 
         boolean renderRow(GuiGraphics g, Minecraft mc, PlayerRpgData data, int mx, int my) {
-            int color = colorFor(type);
+            int color = mute(colorFor(type));
             boolean hover = isOverRow(mx, my);
             String value = valueFor(mc, data, type);
             boolean active = hasActiveTag(value);
 
-            RpgUi.tile(g, RpgUi.TEX_PLANKS, x, y, width, ROW_H);
-            g.fill(x, y, x + width, y + ROW_H, 0xA0000000);
-            if (hover) g.fill(x, y, x + width, y + ROW_H, 0x22FFFFFF);
+            // carved stone slab
+            drawRecess(g, x, y, width, ROW_H, hover ? 0xFF2A2A2F : STONE_DARK, 3);
 
-            int outline;
+            // active buff: thin gold rune-line along the left edge, no glow
             if (active) {
-                float pulse = 0.5f + 0.5f * Mth.sin(RpgUi.time() * 6f);
-                int a = (int) (140 + 115 * pulse);
-                outline = (a << 24) | (COL_ACTIVE & 0x00FFFFFF);
-            } else {
-                outline = (color & 0x00FFFFFF) | (hover ? 0xFF000000 : 0x99000000);
+                g.fill(x + 1, y + 1, x + 3, y + ROW_H - 1, COL_ACTIVE);
+                g.renderOutline(x, y, width, ROW_H, 0x99B8983F);
             }
-            g.renderOutline(x, y, width, ROW_H, outline);
-            RpgUi.bevel(g, x + 1, y + 1, width - 2, ROW_H - 2, 0x22FFFFFF, 0x66000000);
 
-            g.fill(x + 3, y + 2, x + 23, y + ROW_H - 2, 0xCC000000);
-            g.renderOutline(x + 3, y + 2, 20, ROW_H - 4, (color & 0x00FFFFFF) | 0xAA000000);
-            g.renderItem(icon, x + 5, y + 4);
+            // icon socket
+            g.fill(x + 4, y + 2, x + 24, y + ROW_H - 2, STONE_EDGE);
+            g.fill(x + 5, y + 3, x + 23, y + ROW_H - 3, 0xFF121214);
+            g.fill(x + 5, y + ROW_H - 4, x + 23, y + ROW_H - 3, 0xFF3C3C44);
+            g.renderItem(icon, x + 6, y + 4);
 
             int ty = y + (ROW_H - 8) / 2;
-            g.drawString(font, nameFor(type), x + 29, ty, color, true);
+            String name = nameFor(type);
+            g.drawString(font, name, x + 30, ty + 1, 0xAA000000, false);
+            g.drawString(font, name, x + 30, ty, color, false);
 
             int allocated = data.getStatPointsAllocated(type);
             String pts = "(" + allocated + " pts)";
-            int nameW = font.width(nameFor(type));
-            g.drawString(font, pts, x + 29 + nameW + 5, ty, allocated > 0 ? COL_TEXT : COL_TEXT_DIM, false);
+            int nameW = font.width(name);
+            g.drawString(font, pts, x + 30 + nameW + 5, ty, allocated > 0 ? COL_TEXT : COL_TEXT_DIM, false);
 
             int valueRight = x + width - PLUS_SIZE - 12;
             g.drawString(font, value, valueRight - font.width(value), ty, active ? COL_ACTIVE : COL_TEXT, false);
@@ -476,11 +629,23 @@ public class StatScreen extends Screen {
 
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            int bg = !active ? 0xFF2A2A2A : (isHoveredOrFocused() ? 0xFF3C8F3C : 0xFF2E6B2E);
-            g.fill(getX(), getY(), getX() + width, getY() + height, bg);
-            g.renderOutline(getX(), getY(), width, height, active ? 0x88FFFFFF : 0x33FFFFFF);
-            g.drawCenteredString(font, "+", getX() + width / 2, getY() + (height - 8) / 2,
-                    active ? 0xFFFFFFFF : COL_TEXT_DIM);
+            int x = getX(), y = getY();
+            boolean hot = active && isHoveredOrFocused();
+            int face = !active ? 0xFF222225 : (hot ? 0xFF4A4A52 : 0xFF38383E);
+
+            // raised stone button
+            g.fill(x, y, x + width, y + height, STONE_EDGE);
+            g.fill(x + 1, y + 1, x + width - 1, y + height - 1, face);
+            if (active) {
+                g.fill(x + 1, y + 1, x + width - 1, y + 2, 0xFF6A6A72);
+                g.fill(x + 1, y + 1, x + 2, y + height - 1, 0xFF6A6A72);
+                g.fill(x + 1, y + height - 2, x + width - 1, y + height - 1, 0xFF1A1A1D);
+                g.fill(x + width - 2, y + 1, x + width - 1, y + height - 1, 0xFF1A1A1D);
+            }
+            int plus = !active ? 0xFF55534E : (hot ? 0xFFF0D98A : COL_ACCENT);
+            int cx = x + width / 2, cy = y + height / 2;
+            g.fill(cx - 3, cy, cx + 4, cy + 1, plus);   // horizontal bar
+            g.fill(cx, cy - 3, cx + 1, cy + 4, plus);   // vertical bar
         }
 
         @Override
