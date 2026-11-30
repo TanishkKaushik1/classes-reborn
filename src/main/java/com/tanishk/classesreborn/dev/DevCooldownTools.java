@@ -86,14 +86,15 @@ public final class DevCooldownTools {
 
     public static void registerCommand(LiteralArgumentBuilder<CommandSourceStack> rpgRoot) {
         if (!isEnabled()) return;
-        rpgRoot.then(Commands.literal("dev")
+        var dev = Commands.literal("dev")
                 .requires(src -> src.hasPermission(2))
                 .then(Commands.literal("nocd")
                         .executes(ctx -> toggle(ctx.getSource(), !noCooldowns))
                         .then(Commands.argument("enabled", BoolArgumentType.bool())
-                                .executes(ctx -> toggle(ctx.getSource(), BoolArgumentType.getBool(ctx, "enabled"))))))
+                                .executes(ctx -> toggle(ctx.getSource(), BoolArgumentType.getBool(ctx, "enabled")))))
                 .then(Commands.literal("clearcd")
                         .executes(ctx -> clearCooldowns(ctx.getSource())));
+        rpgRoot.then(dev);
     }
 
     private static int toggle(CommandSourceStack source, boolean enabled) {

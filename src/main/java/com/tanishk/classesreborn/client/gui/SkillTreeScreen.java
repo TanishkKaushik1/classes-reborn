@@ -111,8 +111,7 @@ public class SkillTreeScreen extends Screen {
         for (Skill skill : SkillRegistry.getForClass(rpgClass)) {
             boolean unlocked = data.isSkillUnlocked(skill.getId());
             int level = unlocked ? Math.max(1, data.getSkillLevel(skill.getId())) : 0;
-            boolean canUnlock = !unlocked && data.getSkillPoints() > 0
-                    && data.getLevel() >= skill.getRequiredLevel();
+            boolean canUnlock = !unlocked && data.canUnlockSkill(skill.getId(), skill.getRequiredLevel());
             boolean canUpgrade = unlocked && data.getSkillPoints() > 0 && level < MAX_SKILL_LEVEL;
             if (unlocked)
                 maxTier = Math.max(maxTier, SkillTier.fromSkillLevel(level).tierIndex());
@@ -387,11 +386,11 @@ public class SkillTreeScreen extends Screen {
         if (skillId.equals(com.tanishk.classesreborn.rpg.classes.healer.HealerSkills.HEALING_CIRCLE))
             return String.format("%.1f-block radius", 4.5 + tierIndex * 0.5);
         if (skillId.equals(com.tanishk.classesreborn.rpg.classes.healer.HealerSkills.COOLDOWN_REDUCTION))
-            return String.format("%.0f%% reduction, %.0f-block radius", 20 + tierIndex * 4.0, 8 + tierIndex);
+            return String.format("%.0f%% reduction, %d-block radius", 20 + tierIndex * 4.0, 8 + tierIndex);
         if (skillId.equals(com.tanishk.classesreborn.rpg.classes.healer.HealerSkills.MENDING))
-            return String.format("%.0f%% gear repair, %.0f-block radius", 15 + tierIndex * 5.0, 8 + tierIndex);
+            return String.format("%.0f%% gear repair, %d-block radius", 15 + tierIndex * 5.0, 8 + tierIndex);
         if (skillId.equals(com.tanishk.classesreborn.rpg.classes.archer.ArcherSkills.MARK))
-            return String.format("+%.0f%% marked damage", Math.min(40, 20 + (level - 1) * 3 + tierIndex * 3));
+            return String.format("+%d%% marked damage", Math.min(40, 20 + (level - 1) * 3 + tierIndex * 3));
         if (skillId.equals(com.tanishk.classesreborn.rpg.classes.tank.TankSkills.GATHER))
             return String.format("%.1f-block pull radius", 10 + tierIndex * 1.5);
         if (skillId.equals(com.tanishk.classesreborn.rpg.classes.tank.TankSkills.MINIONS))
@@ -605,7 +604,8 @@ public class SkillTreeScreen extends Screen {
             } else if (canUnlock) {
                 gg.drawString(font, "Ready to unlock (1 SP)", x + 12, y + 18, COL_AVAILABLE, false);
             } else {
-                gg.drawString(font, "Requires Lv. " + skill.getRequiredLevel(), x + 12, y + 18, COL_LOCKED, false);
+                int requiredLevel = skill.getRequiredLevel() + (data == null ? 0 : data.getUnlockedSkillCount());
+                gg.drawString(font, "Requires Lv. " + requiredLevel, x + 12, y + 18, COL_LOCKED, false);
             }
 
             // Active slot buttons (G, R, C) for unlocked skills
