@@ -35,6 +35,7 @@ public class ClassesReborn {
         NeoForge.EVENT_BUS.addListener(RpgCommands::onRegisterCommands);
 
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
+        modContainer.registerConfig(ModConfig.Type.CLIENT, Config.CLIENT_SPEC);
     }
 
     private void addCreative(BuildCreativeModeTabContentsEvent event) {

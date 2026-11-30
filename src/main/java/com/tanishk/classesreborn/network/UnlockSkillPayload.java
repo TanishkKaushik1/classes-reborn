@@ -13,14 +13,20 @@ import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-public record UnlockSkillPayload(String skillId) implements CustomPacketPayload {
+public record UnlockSkillPayload(String skillId, int count) implements CustomPacketPayload {
+    public UnlockSkillPayload(String skillId) {
+        this(skillId, 1);
+    }
     public static final Type<UnlockSkillPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath("classesreborn", "unlock_skill"));
 
     public static final StreamCodec<FriendlyByteBuf, UnlockSkillPayload> STREAM_CODEC =
             StreamCodec.of(
-                    (buf, p) -> buf.writeUtf(p.skillId),
-                    buf -> new UnlockSkillPayload(buf.readUtf(64))
+                    (buf, p) -> {
+                        buf.writeUtf(p.skillId);
+                        buf.writeVarInt(p.count);
+                    },
+                    buf -> new UnlockSkillPayload(buf.readUtf(64), buf.readVarInt())
             );
 
     private static final int MAX_SKILL_LEVEL = 30;
@@ -49,7 +55,11 @@ public record UnlockSkillPayload(String skillId) implements CustomPacketPayload 
                     PacketDistributor.sendToPlayer(serverPlayer, SyncRpgDataPayload.from(data));
                 }
             } else {
-                if (data.tryUpgradeSkill(skill.getId(), MAX_SKILL_LEVEL)) {
+                int count = Math.max(1, Math.min(5, payload.count));
+                int oldLevel = data.getSkillLevel(skill.getId());
+                int upgraded = 0;
+                while (upgraded < count && data.tryUpgradeSkill(skill.getId(), MAX_SKILL_LEVEL)) upgraded++;
+                if (data.getSkillLevel(skill.getId()) > oldLevel) {
                     int newLevel = data.getSkillLevel(skill.getId());
                     SkillTier newTier = SkillTier.fromSkillLevel(newLevel);
                     serverPlayer.sendSystemMessage(

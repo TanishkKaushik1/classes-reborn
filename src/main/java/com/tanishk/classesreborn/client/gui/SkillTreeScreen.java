@@ -1,7 +1,10 @@
 package com.tanishk.classesreborn.client.gui;
 
 import com.tanishk.classesreborn.network.CastSkillPayload;
+import com.tanishk.classesreborn.client.ClientHooks;
+import com.tanishk.classesreborn.client.ClientSetup;
 import com.tanishk.classesreborn.network.EquipSkillSlotPayload;
+import com.tanishk.classesreborn.network.ResetSkillsPayload;
 import com.tanishk.classesreborn.network.UnlockSkillPayload;
 import com.tanishk.classesreborn.rpg.PlayerRpgData;
 import com.tanishk.classesreborn.rpg.RpgClass;
@@ -30,7 +33,7 @@ public class SkillTreeScreen extends Screen {
     private static final int PANEL_H = 244;
     private static final int FRAME = 8; // stone frame thickness
     private static final int PLANK_H = 22; // header plank height
-    private static final int ROW_H = 34;
+    private static final int ROW_H = 44;
     private static final int ROW_GAP = 4;
     private static final int PILL_W = 54;
     private static final int PILL_H = 16;
@@ -81,6 +84,11 @@ public class SkillTreeScreen extends Screen {
         this.viewTop = boardY + 26;
         this.viewBottom = boardY + boardH - 4;
 
+        Button resetSkillsButton = this.addRenderableWidget(Button.builder(Component.literal("Reset Skills"), b ->
+                        PacketDistributor.sendToServer(new ResetSkillsPayload()))
+                .bounds(left + 8, top + PANEL_H - FRAME - 24, 92, 20).build());
+        this.addRenderableWidget(Button.builder(Component.translatable("gui.classesreborn.tabs.stats"), b -> ClientHooks.openStatScreen())
+                .bounds(left + FRAME + 4, top + FRAME + 2, 54, 18).build());
         this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
                 .bounds(left + PANEL_W / 2 - 50, top + PANEL_H - FRAME - 24, 100, 20).build());
         com.tanishk.classesreborn.dev.DevCooldownTools.addSkillTreeToggleButton(
@@ -90,6 +98,7 @@ public class SkillTreeScreen extends Screen {
         if (mc.player == null)
             return;
         PlayerRpgData data = PlayerRpgData.get(mc.player);
+        resetSkillsButton.active = !data.getAllSkillLevels().isEmpty();
         RpgClass rpgClass = data.getSelectedClass();
         if (rpgClass == null)
             return;
@@ -127,7 +136,7 @@ public class SkillTreeScreen extends Screen {
             h = h * 31 + (data.isSkillUnlocked(s.getId()) ? 1 : 0);
             h = h * 31 + data.getSkillLevel(s.getId());
         }
-        for (int slot = 0; slot < 3; slot++) {
+        for (int slot = 0; slot < PlayerRpgData.MAX_ACTIVE_SLOTS; slot++) {
             String eq = SkillRegistry.getActiveSlotSkillId(data, slot);
             h = h * 31 + (eq == null ? 0 : eq.hashCode());
         }
@@ -333,6 +342,12 @@ public class SkillTreeScreen extends Screen {
         if (net.minecraft.client.resources.language.I18n.exists(skillDescriptionKey)) {
             tip.add(Component.translatable(skillDescriptionKey));
         }
+        Minecraft tooltipMc = Minecraft.getInstance();
+        if (tooltipMc.player != null) {
+            int unbound = row.unboundSlot(PlayerRpgData.get(tooltipMc.player));
+            if (unbound >= 0) tip.add(Component.literal("[Unbound] Equipped in slot " + (unbound + 1))
+                    .withStyle(s -> s.withColor(0xFF6655)));
+        }
         if (!row.unlocked) {
             tip.add(Component.literal("Locked - requires Lv. " + row.skill.getRequiredLevel())
                     .withStyle(s -> s.withColor(COL_LOCKED & 0xFFFFFF)));
@@ -343,23 +358,54 @@ public class SkillTreeScreen extends Screen {
         tip.add(Component.literal("Tier: " + tier.getDisplayName()).withStyle(s -> s.withColor(rgb)));
         tip.add(Component.literal("Skill Level: " + row.level));
         tip.add(Component.literal(String.format("Power: x%.2f", tier.getPowerMultiplier())));
+        Minecraft mc = Minecraft.getInstance();
+        PlayerRpgData data = mc.player == null ? null : PlayerRpgData.get(mc.player);
+        String currentScaling = scalingPreview(row.skill.getId(), row.level, tier, data);
+        if (!currentScaling.isEmpty()) tip.add(Component.literal("Current effect: " + currentScaling));
+        int nextLevel = Math.min(MAX_SKILL_LEVEL, row.level + 1);
+        SkillTier nextTier = SkillTier.fromSkillLevel(nextLevel);
+        boolean tierUp = nextTier != tier;
+        tip.add(Component.literal(String.format("Next: Lv. %d %s (x%.2f)%s", nextLevel,
+                nextTier.getDisplayName(), nextTier.getPowerMultiplier(), tierUp ? " — TIER UP" : ""))
+                .withStyle(s -> s.withColor(nextTier.getColor() & 0xFFFFFF)));
+        String nextScaling = scalingPreview(row.skill.getId(), nextLevel, nextTier, data);
+        if (!nextScaling.isEmpty()) tip.add(Component.literal("Next effect: " + nextScaling));
         if (com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.PARRY.equals(row.skill.getId())) {
             tip.add(Component.literal("Cooldown: 2s if the window expires unused or a Close Parry occurs; Perfect Parry resets instantly."));
         } else {
             tip.add(Component.literal("Cooldown: " + formatDuration(row.skill.getCooldownTicksForLevel(row.level))));
         }
 
-        int idx = tier.tierIndex();
-        if (idx < SkillTier.values().length - 1) {
-            SkillTier next = SkillTier.values()[idx + 1];
-            int nextLevel = (idx + 1) * 5 + 1;
-            tip.add(Component.literal(String.format("Next: %s at Lv. %d (x%.2f)",
-                    next.getDisplayName(), nextLevel, next.getPowerMultiplier()))
-                    .withStyle(s -> s.withColor(next.getColor() & 0xFFFFFF)));
-        } else {
+        if (row.level >= MAX_SKILL_LEVEL) {
             tip.add(Component.literal("Maximum tier reached").withStyle(s -> s.withColor(COL_AVAILABLE & 0xFFFFFF)));
         }
         return tip;
+    }
+
+    private static String scalingPreview(String skillId, int level, SkillTier tier, PlayerRpgData data) {
+        int tierIndex = tier.tierIndex();
+        if (skillId.equals(com.tanishk.classesreborn.rpg.classes.healer.HealerSkills.HEALING_CIRCLE))
+            return String.format("%.1f-block radius", 4.5 + tierIndex * 0.5);
+        if (skillId.equals(com.tanishk.classesreborn.rpg.classes.healer.HealerSkills.COOLDOWN_REDUCTION))
+            return String.format("%.0f%% reduction, %.0f-block radius", 20 + tierIndex * 4.0, 8 + tierIndex);
+        if (skillId.equals(com.tanishk.classesreborn.rpg.classes.healer.HealerSkills.MENDING))
+            return String.format("%.0f%% gear repair, %.0f-block radius", 15 + tierIndex * 5.0, 8 + tierIndex);
+        if (skillId.equals(com.tanishk.classesreborn.rpg.classes.archer.ArcherSkills.MARK))
+            return String.format("+%.0f%% marked damage", Math.min(40, 20 + (level - 1) * 3 + tierIndex * 3));
+        if (skillId.equals(com.tanishk.classesreborn.rpg.classes.tank.TankSkills.GATHER))
+            return String.format("%.1f-block pull radius", 10 + tierIndex * 1.5);
+        if (skillId.equals(com.tanishk.classesreborn.rpg.classes.tank.TankSkills.MINIONS))
+            return String.format("%d shadow soldier(s)", 1 + tierIndex);
+        if (skillId.equals(com.tanishk.classesreborn.rpg.classes.tank.TankSkills.SHIELD_BASH))
+            return String.format("%.1f-block stun radius", 2 + tierIndex * 0.5);
+        if (skillId.equals(com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.PARRY))
+            return String.format("%.1f counter damage", 3 + Math.min(4, (level - 1) * 0.35));
+        if (skillId.equals(com.tanishk.classesreborn.rpg.classes.assassin.AssassinSkills.BARRAGE)) {
+            int slashes = 5 + (tierIndex + 1) / 2;
+            if (data != null && com.tanishk.classesreborn.rpg.ClassStatManager.getEffectiveAttackSpeedBonus(data) >= 0.50) slashes++;
+            return slashes + " slashes at 35% weapon damage each";
+        }
+        return "";
     }
 
     private static String formatDuration(int ticks) {
@@ -442,11 +488,20 @@ public class SkillTreeScreen extends Screen {
         }
 
         private int slotBtnX(int slot) {
-            return plusX() - (3 - slot) * 16 - 4;
+            return plusX() - (PlayerRpgData.MAX_ACTIVE_SLOTS - slot) * 16 - 4;
         }
 
         private int slotBtnY() {
             return getY() + (height - 14) / 2;
+        }
+
+        private int unboundSlot(PlayerRpgData data) {
+            for (int slot = 0; slot < PlayerRpgData.MAX_ACTIVE_SLOTS; slot++) {
+                if (!skill.getId().equals(data.getSkillInSlot(slot))) continue;
+                var key = ClientSetup.getCastSkillKey(slot);
+                if (key != null && key.isUnbound()) return slot;
+            }
+            return -1;
         }
 
         private int hitSlotBtn(double mx, double my) {
@@ -455,7 +510,7 @@ public class SkillTreeScreen extends Screen {
             int sy = slotBtnY();
             if (my < sy || my >= sy + 14)
                 return -1;
-            for (int slot = 0; slot < 3; slot++) {
+            for (int slot = 0; slot < PlayerRpgData.MAX_ACTIVE_SLOTS; slot++) {
                 int sx = slotBtnX(slot);
                 if (mx >= sx && mx < sx + 14)
                     return slot;
@@ -490,7 +545,7 @@ public class SkillTreeScreen extends Screen {
                 if (overPlus(mx, my)) {
                     if (canUpgrade) {
                         this.playDownSound(Minecraft.getInstance().getSoundManager());
-                        PacketDistributor.sendToServer(new UnlockSkillPayload(skill.getId()));
+                        PacketDistributor.sendToServer(new UnlockSkillPayload(skill.getId(), Screen.hasShiftDown() ? 5 : 1));
                     }
                     return true;
                 }
@@ -511,6 +566,8 @@ public class SkillTreeScreen extends Screen {
         @Override
         protected void renderWidget(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
             int x = getX(), y = getY();
+            Minecraft mc = Minecraft.getInstance();
+            PlayerRpgData data = mc.player != null ? PlayerRpgData.get(mc.player) : null;
             boolean hover = this.active && this.isHovered();
             int tierColor = unlocked ? tier.getColor() : (canUnlock ? COL_AVAILABLE : COL_LOCKED);
 
@@ -538,8 +595,13 @@ public class SkillTreeScreen extends Screen {
                 // Progress through the current tier (5 levels per tier)
                 float progress = tier == SkillTier.MYTHIC ? 1f : ((level - 1) % 5 + 1) / 5f;
                 int barW = 90;
-                gg.fill(x + 12, y + 28, x + 12 + barW, y + 31, 0xAA000000);
-                gg.fill(x + 12, y + 28, x + 12 + (int) (barW * progress), y + 31, tier.getColor());
+                gg.fill(x + 12, y + 38, x + 12 + barW, y + 41, 0xAA000000);
+                gg.fill(x + 12, y + 38, x + 12 + (int) (barW * progress), y + 41, tier.getColor());
+                if (data != null) {
+                    int unbound = unboundSlot(data);
+                    if (unbound >= 0) gg.drawString(font, "[Unbound] Slot " + (unbound + 1),
+                            x + 12, y + 28, 0xFFFF6655, true);
+                }
             } else if (canUnlock) {
                 gg.drawString(font, "Ready to unlock (1 SP)", x + 12, y + 18, COL_AVAILABLE, false);
             } else {
@@ -548,11 +610,9 @@ public class SkillTreeScreen extends Screen {
 
             // Active slot buttons (G, R, C) for unlocked skills
             if (unlocked) {
-                Minecraft mc = Minecraft.getInstance();
-                PlayerRpgData data = mc.player != null ? PlayerRpgData.get(mc.player) : null;
-                String[] slotLabels = {"G", "R", "C"};
+                String[] slotLabels = {"G", "R", "C", "H"};
                 int sy = slotBtnY();
-                for (int slot = 0; slot < 3; slot++) {
+                for (int slot = 0; slot < PlayerRpgData.MAX_ACTIVE_SLOTS; slot++) {
                     int sx = slotBtnX(slot);
                     boolean equipped = data != null && skill.getId().equals(SkillRegistry.getActiveSlotSkillId(data, slot));
                     boolean slotHover = inViewport(mouseY) && mouseX >= sx && mouseX < sx + 14 && mouseY >= sy && mouseY < sy + 14;

@@ -39,8 +39,15 @@
   "gui.classesreborn.select_class.title": "Choose Your Class",
   "gui.classesreborn.select_class.confirm": "Confirm Class",
   "gui.classesreborn.skills.title": "Class Skills",
+  "gui.classesreborn.tabs.stats": "Stats",
+  "gui.classesreborn.tabs.skills": "Skills",
+  "gui.classesreborn.class_hub.title": "Class Overview",
+  "gui.classesreborn.class_hub.skills": "Skill Tree",
 
   "key.categories.classesreborn": "Classes Reborn",
   "key.classesreborn.cast_skill": "Cast Class Skill",
+  "key.classesreborn.cast_slot_2": "Cast Class Skill Slot 2",
+  "key.classesreborn.cast_slot_3": "Cast Class Skill Slot 3",
+  "key.classesreborn.cast_skill_4": "Cast Class Skill Slot 4",
   "key.classesreborn.open_skills": "Open Skill Menu"
 }

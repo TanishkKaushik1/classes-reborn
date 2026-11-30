@@ -16,6 +16,13 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 // Demonstrates how to use Neo's config APIs
 public class Config {
     private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
+    private static final ModConfigSpec.Builder CLIENT_BUILDER = new ModConfigSpec.Builder();
+
+    public enum HudCorner { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT }
+
+    public static final ModConfigSpec.EnumValue<HudCorner> HUD_CORNER = CLIENT_BUILDER
+            .comment("Corner used for the RPG HUD and party strip.")
+            .defineEnum("hudCorner", HudCorner.TOP_LEFT);
 
     public static final ModConfigSpec.BooleanValue ENABLE_DEV_TOOLS = BUILDER
             .comment("Enables temporary development commands and UI controls. Keep disabled for release builds.")
@@ -39,6 +46,7 @@ public class Config {
             .defineListAllowEmpty("items", List.of("minecraft:iron_ingot"), () -> "", Config::validateItemName);
 
     static final ModConfigSpec SPEC = BUILDER.build();
+    static final ModConfigSpec CLIENT_SPEC = CLIENT_BUILDER.build();
 
     private static boolean validateItemName(final Object obj) {
         return obj instanceof String itemName && BuiltInRegistries.ITEM.containsKey(ResourceLocation.parse(itemName));

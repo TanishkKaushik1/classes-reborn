@@ -38,7 +38,7 @@ public class PlayerRpgData {
         }
     }
 
-    public static final int MAX_ACTIVE_SLOTS = 3;
+    public static final int MAX_ACTIVE_SLOTS = 4;
 
     public static final Codec<PlayerRpgData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.STRING.optionalFieldOf("class_id", "").forGetter(d -> d.selectedClass == null ? "" : d.selectedClass.getId()),
@@ -282,6 +282,17 @@ public class PlayerRpgData {
         return getUnlockedSkills().size();
     }
 
+    public int resetSkills() {
+        int refunded = skillLevels.values().stream().filter(Objects::nonNull).mapToInt(level -> Math.max(0, level)).sum();
+        skillPoints += refunded;
+        skillLevels.clear();
+        activeSkillSlots.clear();
+        activeSkillSlots.addAll(Collections.nCopies(MAX_ACTIVE_SLOTS, ""));
+        skillCooldownEndTick.clear();
+        activeSkillUntilTick.clear();
+        return refunded;
+    }
+
     /** Requires 1 skill point and at least 1 player level (plus +1 level per already-unlocked skill). */
     public boolean canUnlockSkill(String skillId, int requiredBaseLevel) {
         if (isSkillUnlocked(skillId)) return false;
@@ -325,7 +336,7 @@ public class PlayerRpgData {
         return true;
     }
 
-    /** Auto-equips a newly unlocked skill into the first empty slot out of the 3 active slots. */
+    /** Auto-equips a newly unlocked skill into the first empty active slot. */
     public int autoEquipIfSpace(String skillId) {
         if (!isSkillUnlocked(skillId)) return -1;
         for (int i = 0; i < MAX_ACTIVE_SLOTS; i++) {

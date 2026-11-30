@@ -25,7 +25,7 @@ public record EquipSkillSlotPayload(int slotIndex, String skillId) implements Cu
                     buf -> new EquipSkillSlotPayload(buf.readVarInt(), buf.readUtf(64))
             );
 
-    private static final String[] SLOT_KEYS = {"G", "R", "C"};
+    private static final String[] SLOT_KEYS = {"G", "R", "C", "H"};
 
     @Override
     public Type<? extends CustomPacketPayload> type() {

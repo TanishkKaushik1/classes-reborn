@@ -10,14 +10,20 @@ import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-public record AllocateStatPayload(String statId) implements CustomPacketPayload {
+public record AllocateStatPayload(String statId, int count) implements CustomPacketPayload {
+    public AllocateStatPayload(String statId) {
+        this(statId, 1);
+    }
     public static final Type<AllocateStatPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath("classesreborn", "allocate_stat"));
 
     public static final StreamCodec<FriendlyByteBuf, AllocateStatPayload> STREAM_CODEC =
             StreamCodec.of(
-                    (buf, p) -> buf.writeUtf(p.statId),
-                    buf -> new AllocateStatPayload(buf.readUtf(32))
+                    (buf, p) -> {
+                        buf.writeUtf(p.statId);
+                        buf.writeVarInt(p.count);
+                    },
+                    buf -> new AllocateStatPayload(buf.readUtf(32), buf.readVarInt())
             );
 
     @Override
@@ -36,7 +42,10 @@ public record AllocateStatPayload(String statId) implements CustomPacketPayload 
             if (!data.hasSelectedClass()) return;
             if (!ClassStatManager.supportsStat(data.getSelectedClass(), stat)) return;
 
-            if (data.allocateStatPoint(stat)) {
+            int count = Math.max(1, Math.min(5, payload.count));
+            boolean allocated = false;
+            for (int i = 0; i < count && data.allocateStatPoint(stat); i++) allocated = true;
+            if (allocated) {
                 ClassStatManager.applyStats(serverPlayer, data);
                 PacketDistributor.sendToPlayer(serverPlayer, SyncRpgDataPayload.from(data));
             }

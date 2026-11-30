@@ -41,6 +41,12 @@ public final class ModNetworking {
         );
 
         registrar.playToServer(
+                ResetSkillsPayload.TYPE,
+                ResetSkillsPayload.STREAM_CODEC,
+                ResetSkillsPayload::handle
+        );
+
+        registrar.playToServer(
                 UnlockSkillPayload.TYPE,
                 UnlockSkillPayload.STREAM_CODEC,
                 UnlockSkillPayload::handle

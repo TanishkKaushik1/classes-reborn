@@ -2,6 +2,7 @@ package com.tanishk.classesreborn.client.gui;
 
 import com.tanishk.classesreborn.network.AllocateStatPayload;
 import com.tanishk.classesreborn.network.ResetStatsPayload;
+import com.tanishk.classesreborn.client.ClientHooks;
 import com.tanishk.classesreborn.rpg.ClassStatManager;
 import com.tanishk.classesreborn.rpg.PlayerRpgData;
 import com.tanishk.classesreborn.rpg.RpgClass;
@@ -94,6 +95,8 @@ public class StatScreen extends Screen {
         int footerY = top + PANEL_H - FRAME - 24;
         this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
                 .bounds(left + PANEL_W / 2 + 6, footerY, 96, 20).build());
+        this.addRenderableWidget(Button.builder(Component.translatable("gui.classesreborn.tabs.skills"), b -> ClientHooks.openSkillTreeScreen())
+                .bounds(left + FRAME + 4, top + FRAME + 2, 58, 18).build());
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
@@ -468,7 +471,7 @@ public class StatScreen extends Screen {
 
         @Override
         public void onPress() {
-            PacketDistributor.sendToServer(new AllocateStatPayload(type.getId()));
+            PacketDistributor.sendToServer(new AllocateStatPayload(type.getId(), Screen.hasShiftDown() ? 5 : 1));
         }
 
         @Override
