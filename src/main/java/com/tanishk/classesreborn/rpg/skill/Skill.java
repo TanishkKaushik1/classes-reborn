@@ -67,21 +67,9 @@ public class Skill {
     }
 
     public int getCooldownTicksForLevel(int skillLevel) {
-        if (baseCooldownTicks <= 0) {
-            return 0;
-        }
-        SkillTier tier = SkillTier.fromSkillLevel(skillLevel);
-        if (SkillRegistry.ARCHER_DASH.equals(id)) {
-            if (tier.ordinal() < SkillTier.LEGENDARY.ordinal()) {
-                return baseCooldownTicks;
-            }
-            int tiersAboveEpic = tier.ordinal() - SkillTier.EPIC.ordinal();
-            int reduction = tiersAboveEpic * 3;
-            return Math.max(30, baseCooldownTicks - reduction);
-        }
-
-        double factor = Math.max(0.75, 1.0 - tier.tierIndex() * 0.05);
-        return Math.max(20, (int) Math.round(baseCooldownTicks * factor));
+        // The five-class specification gives fixed cooldowns; tier scaling applies
+        // to skill effects and never silently shortens the listed cooldown.
+        return baseCooldownTicks;
     }
 
     public boolean cast(ServerPlayer player, PlayerRpgData data, int skillLevel) {

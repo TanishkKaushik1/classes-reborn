@@ -329,6 +329,10 @@ public class SkillTreeScreen extends Screen {
         int rgb = tier.getColor() & 0xFFFFFF;
 
         tip.add(row.skill.getDisplayName().copy().withStyle(s -> s.withBold(true)));
+        String skillDescriptionKey = "skill.classesreborn." + row.skill.getId() + ".desc";
+        if (net.minecraft.client.resources.language.I18n.exists(skillDescriptionKey)) {
+            tip.add(Component.translatable(skillDescriptionKey));
+        }
         if (!row.unlocked) {
             tip.add(Component.literal("Locked - requires Lv. " + row.skill.getRequiredLevel())
                     .withStyle(s -> s.withColor(COL_LOCKED & 0xFFFFFF)));
@@ -339,6 +343,11 @@ public class SkillTreeScreen extends Screen {
         tip.add(Component.literal("Tier: " + tier.getDisplayName()).withStyle(s -> s.withColor(rgb)));
         tip.add(Component.literal("Skill Level: " + row.level));
         tip.add(Component.literal(String.format("Power: x%.2f", tier.getPowerMultiplier())));
+        if (com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.PARRY.equals(row.skill.getId())) {
+            tip.add(Component.literal("Cooldown: 2s if the window expires unused or a Close Parry occurs; Perfect Parry resets instantly."));
+        } else {
+            tip.add(Component.literal("Cooldown: " + formatDuration(row.skill.getCooldownTicksForLevel(row.level))));
+        }
 
         int idx = tier.tierIndex();
         if (idx < SkillTier.values().length - 1) {
@@ -351,6 +360,13 @@ public class SkillTreeScreen extends Screen {
             tip.add(Component.literal("Maximum tier reached").withStyle(s -> s.withColor(COL_AVAILABLE & 0xFFFFFF)));
         }
         return tip;
+    }
+
+    private static String formatDuration(int ticks) {
+        int totalSeconds = Math.max(0, (ticks + 19) / 20);
+        int minutes = totalSeconds / 60;
+        int seconds = totalSeconds % 60;
+        return minutes > 0 ? minutes + ":" + (seconds < 10 ? "0" : "") + seconds : seconds + "s";
     }
 
     private void renderStatsStrip(GuiGraphics gg, PlayerRpgData data, RpgClass rpgClass) {

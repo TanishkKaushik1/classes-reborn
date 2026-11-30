@@ -7,6 +7,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
+import net.minecraft.client.Minecraft;
 
 /** Server -> client: play a player animation (by name in player_animations/*.json) on an entity. */
 public record PlaySkillAnimationPayload(int entityId, String animation, int targetEntityId) implements CustomPacketPayload {
@@ -35,7 +36,8 @@ public record PlaySkillAnimationPayload(int entityId, String animation, int targ
     public static void handle(PlaySkillAnimationPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             ClientAnimationHandler.play(payload.entityId(), payload.animation());
-            if (payload.targetEntityId() >= 0) {
+            Minecraft mc = Minecraft.getInstance();
+            if (payload.targetEntityId() >= 0 && mc.player != null && mc.player.getId() == payload.entityId()) {
                 // Waits through the slide and turns smoothly as the player gets up
                 ClientSkillTurnHandler.startSmoothTurn(payload.targetEntityId(), 650L, 220L);
             }

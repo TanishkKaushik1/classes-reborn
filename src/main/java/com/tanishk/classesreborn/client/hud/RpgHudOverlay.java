@@ -64,11 +64,12 @@ public class RpgHudOverlay implements LayeredDraw.Layer {
         String lvl = "Lv." + level;
         String xpText = xp + " / " + needed + " XP";
         int sp = data.getSkillPoints();
-        String spText = sp > 0 ? "+" + sp + " SP [K]" : null; // change the key hint to your keybind
+        String skillsKey = ClientSetup.OPEN_SKILLS_KEY.getTranslatedKeyMessage().getString();
+        String spText = sp > 0 ? "+" + sp + " SP [" + skillsKey + "]" : null;
 
         // ---- Sizes ----
         int line1W = font.width(name) + 10 + font.width(lvl);
-        int innerW = Math.max(BAR_W, line1W);
+        int innerW = Math.max(BAR_W, Math.max(line1W, spText == null ? 0 : font.width(spText)));
         int w = innerW + (FRAME + PAD) * 2;
         int boardH = PAD + BAR_H + 3 + 9 + 4 + (spText != null ? 11 : 0);
         int h = FRAME + PLANK_H + 1 + boardH + FRAME;

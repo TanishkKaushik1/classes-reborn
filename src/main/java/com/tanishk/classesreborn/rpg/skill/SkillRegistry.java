@@ -16,6 +16,8 @@ import org.jetbrains.annotations.Nullable;
 import java.util.*;
 
 public final class SkillRegistry {
+    /** Swordsman Parry's miss/close cooldown: 2 seconds at 20 game ticks per second. */
+    public static final int SWORDSMAN_PARRY_COOLDOWN_TICKS = 40;
     public static final String TANK_ROAR = TankSkills.SHIELD_BASH;
     public static final String SWORDSMAN_QUICKSLASH = SwordsmanSkills.SURGE;
     public static final String ARCHER_DASH = ArcherSkills.DASH;
@@ -23,7 +25,13 @@ public final class SkillRegistry {
     public static final String ARCHER_LEAP = ArcherSkills.LEAP;
     public static final String ARCHER_ARROW_BARRAGE = ArcherSkills.ARROW_BARRAGE;
     public static final String ASSASSIN_INVISIBILITY = AssassinSkills.INVISIBILITY;
+    public static final String ASSASSIN_WATCH_YOUR_BACK = AssassinSkills.WATCH_YOUR_BACK;
+    public static final String ASSASSIN_DISENGAGE = AssassinSkills.DISENGAGE;
+    public static final String ASSASSIN_BARRAGE = AssassinSkills.BARRAGE;
     public static final String HEALER_HEAL = HealerSkills.HEAL;
+    public static final String HEALER_HEALING_CIRCLE = HealerSkills.HEALING_CIRCLE;
+    public static final String HEALER_CD_REDUCTION = HealerSkills.COOLDOWN_REDUCTION;
+    public static final String HEALER_MENDING = HealerSkills.MENDING;
 
     private static final Map<String, Skill> SKILLS = new LinkedHashMap<>();
 
@@ -103,6 +111,7 @@ public final class SkillRegistry {
     }
 
     public static boolean isOnRecastDelay(String skillId, UUID playerId, long gameTime) {
+        if (com.tanishk.classesreborn.dev.DevCooldownTools.isNoCooldownsEnabled()) return false;
         Map<UUID, Long> perPlayer = RECAST_READY_AT_TICK.get(skillId);
         if (perPlayer == null) return false;
         Long readyAt = perPlayer.get(playerId);
@@ -115,6 +124,7 @@ public final class SkillRegistry {
     }
 
     public static int getRemainingRecastDelayTicks(String skillId, UUID playerId, long gameTime) {
+        if (com.tanishk.classesreborn.dev.DevCooldownTools.isNoCooldownsEnabled()) return 0;
         Map<UUID, Long> perPlayer = RECAST_READY_AT_TICK.get(skillId);
         if (perPlayer == null) return 0;
         Long readyAt = perPlayer.get(playerId);
@@ -123,6 +133,7 @@ public final class SkillRegistry {
     }
 
     public static void setRecastDelay(String skillId, UUID playerId, long gameTime, int delayTicks) {
+        if (com.tanishk.classesreborn.dev.DevCooldownTools.isNoCooldownsEnabled()) return;
         if (delayTicks <= 0) return;
         RECAST_READY_AT_TICK
                 .computeIfAbsent(skillId, k -> new HashMap<>())
@@ -132,6 +143,12 @@ public final class SkillRegistry {
     public static void clearRecastDelay(String skillId, UUID playerId) {
         Map<UUID, Long> perPlayer = RECAST_READY_AT_TICK.get(skillId);
         if (perPlayer != null) {
+            perPlayer.remove(playerId);
+        }
+    }
+
+    public static void clearRecastDelays(UUID playerId) {
+        for (Map<UUID, Long> perPlayer : RECAST_READY_AT_TICK.values()) {
             perPlayer.remove(playerId);
         }
     }

@@ -1,6 +1,7 @@
 package com.tanishk.classesreborn.rpg.classes.swordsman;
 
 import com.tanishk.classesreborn.rpg.PlayerRpgData;
+import com.tanishk.classesreborn.rpg.AllyHelper;
 import com.tanishk.classesreborn.rpg.RpgClass;
 import com.tanishk.classesreborn.rpg.skill.Skill;
 import com.tanishk.classesreborn.rpg.skill.SkillRegistry;
@@ -26,7 +27,6 @@ import net.minecraft.world.entity.EquipmentSlotGroup;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -36,6 +36,7 @@ import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
@@ -53,12 +54,15 @@ public final class SwordsmanSkills {
     private static final int THREE_MINUTES_TICKS = 3600;
     private static final int PERFECT_PARRY_TICKS = 4;  // 0.20s perfect deflect window
     private static final int PARRY_WINDOW_TICKS = 10;  // 0.50s total parry window (ticks 4..9 = 20% dmg/kb)
+    private static final int PARRY_COOLDOWN_TICKS = SkillRegistry.SWORDSMAN_PARRY_COOLDOWN_TICKS;
     private static final int SUMMON_STRIKE_INTERVAL_TICKS = 25; // 4 swords strike every 1.25s
 
     private static final Map<UUID, Long> SURGE_UNTIL_TICK = new HashMap<>();
     private static final Map<UUID, Long> PARRY_START_TICK = new HashMap<>();
     private static final Map<UUID, Long> PARRY_UNTIL_TICK = new HashMap<>();
+    private static final Map<UUID, Long> CLOSE_PARRY_KNOCKBACK_TICK = new HashMap<>();
     private static final Map<UUID, Long> SUMMON_SWORD_UNTIL_TICK = new HashMap<>();
+    private static final Map<UUID, Long> SUMMON_NEXT_STRIKE_TICK = new HashMap<>();
     private static final Map<UUID, Long> BERSERK_UNTIL_TICK = new HashMap<>();
     private static final Map<UUID, Integer> LAST_TARGET_ENTITY_ID = new HashMap<>();
     private static final Map<UUID, List<SwordCompanion>> SUMMONED_SWORDS = new HashMap<>();
@@ -83,6 +87,7 @@ public final class SwordsmanSkills {
     }
 
     private static final Map<UUID, ItemStack> CACHED_SWORD_STACK = new HashMap<>();
+    private static final Set<UUID> SKILL_DAMAGE_IN_PROGRESS = new HashSet<>();
 
     private SwordsmanSkills() {
     }
@@ -91,13 +96,13 @@ public final class SwordsmanSkills {
         // 1) Surge: attack boost (1 min duration, followed by 2 min cooldown)
         registrar.accept(new Skill(SURGE, Component.translatable("skill.classesreborn.swordsman_surge"),
                 RpgClass.SWORDSMAN, 1, TWO_MINUTES_TICKS, SwordsmanSkills::castSurge));
-        // 2) Parry: Sekiro-style deflect (no cooldown)
+        // 2) Parry: a perfect deflect refunds the cooldown; other outcomes wait 5s
         registrar.accept(new Skill(PARRY, Component.translatable("skill.classesreborn.swordsman_parry"),
-                RpgClass.SWORDSMAN, 1, 0, SwordsmanSkills::castParry));
+                RpgClass.SWORDSMAN, 1, PARRY_COOLDOWN_TICKS, SwordsmanSkills::castParry));
         // 3) Summon Sword: 4 spirit swords (1.5 min duration, followed by 2 min cooldown)
         registrar.accept(new Skill(SUMMON_SWORD, Component.translatable("skill.classesreborn.swordsman_summon_sword"),
                 RpgClass.SWORDSMAN, 1, TWO_MINUTES_TICKS, SwordsmanSkills::castSummonSword));
-        // 4) Berserk: rage mode (2 min duration, followed by 3 min cooldown)
+        // 4) Berserk: rage mode (1 min duration, followed by 3 min cooldown)
         registrar.accept(new Skill(BERSERK, Component.translatable("skill.classesreborn.swordsman_berserk"),
                 RpgClass.SWORDSMAN, 1, THREE_MINUTES_TICKS, SwordsmanSkills::castBerserk));
     }
@@ -126,15 +131,37 @@ public final class SwordsmanSkills {
         return SkillRegistry.remainingTicks(BERSERK_UNTIL_TICK, playerId, gameTime) > 0;
     }
 
+    public static boolean isSkillDamageInProgress(UUID playerId) {
+        return SKILL_DAMAGE_IN_PROGRESS.contains(playerId);
+    }
+
+    private static boolean hurtAsSkillDamage(ServerPlayer owner, LivingEntity target, DamageSource source, float amount) {
+        UUID ownerId = owner.getUUID();
+        SKILL_DAMAGE_IN_PROGRESS.add(ownerId);
+        try {
+            return target.hurt(source, amount);
+        } finally {
+            SKILL_DAMAGE_IN_PROGRESS.remove(ownerId);
+        }
+    }
+
     public static void tick(ServerPlayer player, PlayerRpgData data, long gameTime) {
         UUID id = player.getUUID();
+        boolean synced = false;
+        CLOSE_PARRY_KNOCKBACK_TICK.entrySet().removeIf(entry -> gameTime > entry.getValue());
         if (!hasSurge(id, gameTime)) SURGE_UNTIL_TICK.remove(id);
         if (!isParrying(id, gameTime)) {
+            if (PARRY_START_TICK.containsKey(id) && !data.isOnCooldown(PARRY, gameTime)) {
+                data.startCooldown(PARRY, gameTime, PARRY_COOLDOWN_TICKS);
+                synced = true;
+            }
+            data.clearActiveWindow(PARRY);
             PARRY_UNTIL_TICK.remove(id);
             PARRY_START_TICK.remove(id);
         }
         if (!hasSummonSword(id, gameTime)) {
             SUMMON_SWORD_UNTIL_TICK.remove(id);
+            SUMMON_NEXT_STRIKE_TICK.remove(id);
             CACHED_SWORD_STACK.remove(id);
             if (player.level() instanceof ServerLevel level) {
                 despawnSummonedSwords(id, level);
@@ -143,7 +170,6 @@ public final class SwordsmanSkills {
         if (!isBerserk(id, gameTime)) BERSERK_UNTIL_TICK.remove(id);
 
         // Start cooldowns only AFTER each skill's active duration ends
-        boolean synced = false;
         synced |= checkPostDurationCooldown(player, data, SURGE, gameTime);
         synced |= checkPostDurationCooldown(player, data, SUMMON_SWORD, gameTime);
         synced |= checkPostDurationCooldown(player, data, BERSERK, gameTime);
@@ -226,9 +252,15 @@ public final class SwordsmanSkills {
             long elapsed = Math.max(0L, gameTime - startTick);
             PARRY_UNTIL_TICK.remove(id);
             PARRY_START_TICK.remove(id);
+            data.clearActiveWindow(PARRY);
 
             boolean perfect = elapsed < PERFECT_PARRY_TICKS;
+            if (!perfect) CLOSE_PARRY_KNOCKBACK_TICK.put(id, gameTime);
             performParryDeflect(defender, data, level, event, perfect, false);
+            if (perfect) data.clearCooldown(PARRY);
+            else data.startCooldown(PARRY, gameTime, PARRY_COOLDOWN_TICKS);
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(
+                    defender, com.tanishk.classesreborn.network.SyncRpgDataPayload.from(data));
             return;
         }
 
@@ -236,6 +268,14 @@ public final class SwordsmanSkills {
         if (hasSummonSword(id, gameTime) && level.random.nextFloat() < 0.20f) {
             performParryDeflect(defender, data, level, event, true, true);
         }
+    }
+
+    public static void onKnockback(LivingKnockBackEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer defender)) return;
+        long gameTime = defender.level().getGameTime();
+        if (!Objects.equals(CLOSE_PARRY_KNOCKBACK_TICK.get(defender.getUUID()), gameTime)) return;
+        event.setRatioX(event.getRatioX() * 0.20);
+        event.setRatioZ(event.getRatioZ() * 0.20);
     }
 
     private static float getSurgeBonus(PlayerRpgData data) {
@@ -255,8 +295,6 @@ public final class SwordsmanSkills {
         if (!perfect) {
             // Close parry: no damage deflected, only reduces incoming damage & knockback to 20%
             event.setAmount(event.getAmount() * 0.20f);
-            Vec3 vel = defender.getDeltaMovement();
-            defender.setDeltaMovement(vel.x * 0.20, vel.y, vel.z * 0.20);
             level.playSound(null, defender.blockPosition(), SoundEvents.SHIELD_BLOCK, SoundSource.PLAYERS, 0.85f, 0.9f);
             return;
         }
@@ -283,7 +321,7 @@ public final class SwordsmanSkills {
             if (isBerserk(defender.getUUID(), gameTime)) {
                 counterDamage *= 1.50f;
             }
-            attacker.hurt(defender.damageSources().playerAttack(defender), counterDamage);
+            hurtAsSkillDamage(defender, attacker, defender.damageSources().playerAttack(defender), counterDamage);
         }
     }
 
@@ -400,7 +438,9 @@ public final class SwordsmanSkills {
             }
         }
 
-        if (gameTime % SUMMON_STRIKE_INTERVAL_TICKS != 0) return;
+        long nextStrikeTick = SUMMON_NEXT_STRIKE_TICK.getOrDefault(playerId, gameTime + SUMMON_STRIKE_INTERVAL_TICKS);
+        if (gameTime < nextStrikeTick) return;
+        SUMMON_NEXT_STRIKE_TICK.put(playerId, gameTime + SUMMON_STRIKE_INTERVAL_TICKS);
 
         boolean berserk = isBerserk(playerId, gameTime);
         int fireAspectLevel = 0;
@@ -424,7 +464,7 @@ public final class SwordsmanSkills {
         List<LivingEntity> nearbyEnemies = level.getEntitiesOfClass(
                 LivingEntity.class,
                 box,
-                e -> e instanceof Enemy && e.isAlive() && e != player
+                e -> AllyHelper.isHostileTarget(e, player) && e.distanceToSqr(player) <= 64.0
         );
         if (!nearbyEnemies.isEmpty()) {
             for (int i = 0; i < 2 && (i + 2) < companions.size(); i++) {
@@ -444,7 +484,7 @@ public final class SwordsmanSkills {
             SwordCompanion companion,
             long gameTime
     ) {
-        if (!target.isAlive()) return;
+        if (!AllyHelper.isHostileTarget(target, owner)) return;
         double tx = target.getX();
         double ty = target.getY() + target.getBbHeight() * 0.6;
         double tz = target.getZ();
@@ -469,7 +509,8 @@ public final class SwordsmanSkills {
             finalDamage *= 1.35f;
         }
 
-        target.hurt(source, finalDamage);
+        target.invulnerableTime = 0;
+        hurtAsSkillDamage(owner, target, source, finalDamage);
         if (fireAspectLevel > 0) {
             target.igniteForSeconds(fireAspectLevel * 4.0f);
         }
@@ -480,7 +521,7 @@ public final class SwordsmanSkills {
     private static @Nullable LivingEntity findPrimaryTarget(ServerPlayer player, ServerLevel level) {
         Integer entityId = LAST_TARGET_ENTITY_ID.get(player.getUUID());
         if (entityId != null && level.getEntity(entityId) instanceof LivingEntity tracked
-                && tracked.isAlive() && tracked.distanceToSqr(player) <= 144.0) {
+                && AllyHelper.isHostileTarget(tracked, player) && tracked.distanceToSqr(player) <= 144.0) {
             return tracked;
         }
 
@@ -490,7 +531,7 @@ public final class SwordsmanSkills {
         LivingEntity best = null;
         double bestDot = 0.90;
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, search,
-                ent -> ent != player && ent.isAlive() && ent instanceof Enemy)) {
+                ent -> AllyHelper.isHostileTarget(ent, player))) {
             Vec3 to = e.getEyePosition().subtract(eye).normalize();
             double dot = look.dot(to);
             if (dot > bestDot) {
@@ -651,6 +692,7 @@ public final class SwordsmanSkills {
 
         PARRY_START_TICK.put(player.getUUID(), gameTime);
         PARRY_UNTIL_TICK.put(player.getUUID(), gameTime + PARRY_WINDOW_TICKS);
+        data.startActiveWindow(PARRY, gameTime, PARRY_WINDOW_TICKS);
         player.swing(InteractionHand.MAIN_HAND, true);
         Vec3 guardPos = player.getEyePosition().add(player.getLookAngle().normalize().scale(0.9));
         level.sendParticles(ParticleTypes.CRIT, guardPos.x, guardPos.y - 0.2, guardPos.z, 4, 0.15, 0.15, 0.15, 0.02);
@@ -663,6 +705,7 @@ public final class SwordsmanSkills {
         long gameTime = level.getGameTime();
 
         SUMMON_SWORD_UNTIL_TICK.put(player.getUUID(), gameTime + NINETY_SECONDS_TICKS);
+        SUMMON_NEXT_STRIKE_TICK.put(player.getUUID(), gameTime + SUMMON_STRIKE_INTERVAL_TICKS);
         data.startActiveWindow(SUMMON_SWORD, gameTime, NINETY_SECONDS_TICKS);
         level.playSound(null, player.blockPosition(), SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.PLAYERS, 1.0f, 1.25f);
         for (int i = 0; i < 4; i++) {
@@ -683,13 +726,11 @@ public final class SwordsmanSkills {
         if (!(player.level() instanceof ServerLevel level)) return false;
         long gameTime = level.getGameTime();
 
-        BERSERK_UNTIL_TICK.put(player.getUUID(), gameTime + TWO_MINUTES_TICKS);
-        data.startActiveWindow(BERSERK, gameTime, TWO_MINUTES_TICKS);
+        BERSERK_UNTIL_TICK.put(player.getUUID(), gameTime + ONE_MINUTE_TICKS);
+        data.startActiveWindow(BERSERK, gameTime, ONE_MINUTE_TICKS);
 
         int absorptionAmp = 1; // Absorption II (+8 HP) for fair survivability
-        int resistanceAmp = 0; // Resistance I (20% damage reduction)
-        player.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, TWO_MINUTES_TICKS, absorptionAmp, false, true));
-        player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, TWO_MINUTES_TICKS, resistanceAmp, false, true));
+        player.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, ONE_MINUTE_TICKS, absorptionAmp, false, true));
 
         level.playSound(null, player.blockPosition(), SoundEvents.ENDER_DRAGON_GROWL, SoundSource.PLAYERS, 0.9f, 1.1f);
         for (int i = 0; i < 16; i++) {
@@ -702,7 +743,7 @@ public final class SwordsmanSkills {
         }
         level.sendParticles(ParticleTypes.LAVA, player.getX(), player.getY() + 1.0, player.getZ(), 10, 0.4, 0.4, 0.4, 0.05);
         player.displayClientMessage(
-                Component.literal("BERSERK! +50% Damage & Toughness for 2m!"),
+                Component.literal("BERSERK! +50% Damage & Absorption II for 1m!"),
                 true
         );
         return true;

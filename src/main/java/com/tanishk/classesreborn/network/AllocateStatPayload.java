@@ -34,6 +34,7 @@ public record AllocateStatPayload(String statId) implements CustomPacketPayload 
 
             PlayerRpgData data = PlayerRpgData.get(serverPlayer);
             if (!data.hasSelectedClass()) return;
+            if (!ClassStatManager.supportsStat(data.getSelectedClass(), stat)) return;
 
             if (data.allocateStatPoint(stat)) {
                 ClassStatManager.applyStats(serverPlayer, data);

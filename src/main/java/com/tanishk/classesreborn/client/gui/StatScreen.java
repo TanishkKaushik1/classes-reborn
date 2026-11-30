@@ -75,6 +75,7 @@ public class StatScreen extends Screen {
             case "ATTACK_SPEED" -> 4;
             case "AGILITY"      -> 5;
             case "PRESENCE"     -> 6;
+            case "SPIRIT"       -> 7;
             default             -> 99;
         };
     }
@@ -100,7 +101,7 @@ public class StatScreen extends Screen {
 
         int totalAllocated = 0;
         if (data.hasSelectedClass()) {
-            for (PlayerRpgData.StatType t : DISPLAY_ORDER) {
+            for (PlayerRpgData.StatType t : PlayerRpgData.StatType.values()) {
                 totalAllocated += data.getStatPointsAllocated(t);
             }
         }
@@ -117,8 +118,10 @@ public class StatScreen extends Screen {
 
         int rowsTop = boardY + 4 + STRIP_H + 6;
         int rowW = boardW - 12;
-        for (int i = 0; i < DISPLAY_ORDER.size(); i++) {
-            PlayerRpgData.StatType stat = DISPLAY_ORDER.get(i);
+        List<PlayerRpgData.StatType> classStats = DISPLAY_ORDER.stream()
+                .filter(stat -> ClassStatManager.supportsStat(data.getSelectedClass(), stat)).toList();
+        for (int i = 0; i < classStats.size(); i++) {
+            PlayerRpgData.StatType stat = classStats.get(i);
             int y = rowsTop + i * (ROW_H + ROW_GAP);
             StatRow row = new StatRow(boardX + 6, y, rowW, stat);
             rows.add(row);
@@ -129,7 +132,7 @@ public class StatScreen extends Screen {
 
     private static int snapshot(Minecraft mc, PlayerRpgData data) {
         int h = data.getStatPoints() * 31 + data.getLevel();
-        for (PlayerRpgData.StatType t : DISPLAY_ORDER) {
+        for (PlayerRpgData.StatType t : PlayerRpgData.StatType.values()) {
             h = h * 31 + data.getStatPointsAllocated(t);
         }
         if (mc.player != null && mc.level != null) {
@@ -164,11 +167,13 @@ public class StatScreen extends Screen {
     }
 
     private static double computeLiveSwordDamage(PlayerRpgData data, double baseMelee, boolean surgeActive) {
-        double dmg = baseMelee + 2.0 + (data.getLevel() - 1) * 0.4;
+        double dmg = baseMelee + 1.0 + Math.min(4.0, (data.getLevel() - 1) * 0.2);
         if (surgeActive) {
-            dmg += 3.5 + (data.getLevel() - 1) * 0.35;
+            int skillLevel = Math.max(1, data.getSkillLevel(com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.SURGE));
+            var tier = com.tanishk.classesreborn.rpg.skill.SkillTier.fromSkillLevel(skillLevel);
+            dmg += 2.5 + Math.min(3.5, (skillLevel - 1) * 0.25) * Math.min(1.5, tier.getPowerMultiplier());
         }
-        return dmg;
+        return Math.min(38.0, dmg);
     }
 
     private static int colorFor(PlayerRpgData.StatType t) {
@@ -180,6 +185,7 @@ public class StatScreen extends Screen {
             case "ATTACK_SPEED" -> 0xFFFFBB44;
             case "AGILITY"      -> 0xFF55EEDD;
             case "PRESENCE"     -> 0xFFCC77FF;
+            case "SPIRIT"       -> 0xFF66FFCC;
             default             -> 0xFFAAAAAA;
         };
     }
@@ -193,6 +199,7 @@ public class StatScreen extends Screen {
             case "ATTACK_SPEED" -> Items.BLAZE_POWDER;
             case "AGILITY"      -> Items.LEATHER_BOOTS;
             case "PRESENCE"     -> Items.GOLDEN_HELMET;
+            case "SPIRIT"       -> Items.AMETHYST_SHARD;
             default             -> Items.PAPER;
         });
     }
@@ -200,6 +207,7 @@ public class StatScreen extends Screen {
     private static String nameFor(PlayerRpgData.StatType t) {
         return switch (t.name()) {
             case "ATTACK_SPEED" -> "Attack Speed";
+            case "SPIRIT" -> "Spirit";
             default -> {
                 String n = t.name();
                 yield n.charAt(0) + n.substring(1).toLowerCase();
@@ -207,15 +215,32 @@ public class StatScreen extends Screen {
         };
     }
 
-    private static String descFor(PlayerRpgData.StatType t) {
+    private static String descFor(PlayerRpgData.StatType t, RpgClass rpgClass) {
         return switch (t.name()) {
-            case "VITALITY"     -> "Raises maximum health (+1.0 HP per point, or +0.5 HP for Archer). Strengthens Tank Roar absorption and damage resistance.";
-            case "GUARD"        -> "Increases physical defense through Armor (+0.75 per point, +0.35 for Archer) and Armor Toughness (+0.25 per point, +0.10 for Archer) to reduce incoming hits.";
-            case "MIGHT"        -> "Boosts base melee attack damage (+0.50 per point up to 25 pts, then +0.20; Archer gets +0.20 up to 20 pts, then +0.08, capped at +22.0 / +8.0). Increases Swordsman sword damage and Quickslash surge.";
-            case "PRECISION"    -> "Scales ranged projectile damage multiplier (+2.5% per point, or +4.0% for Archer, with reduced gains past 25 points up to a 3.0x cap) for bows, crossbows, and ranged attacks.";
-            case "ATTACK_SPEED" -> "Increases weapon swing speed (+0.035 per point up to 15 pts, then +0.012, capped at +0.55) to shorten melee attack cooldowns and adds +1 extra draw/load tick per tick for bows and crossbows once at +0.25 or higher.";
-            case "AGILITY"      -> "Raises movement speed (+0.004 per point, or +0.006 for Archer, capped at +0.08 bonus speed) for faster repositioning, kiting, and mobility skills such as Archer Dash.";
-            case "PRESENCE"     -> "Adjusts enemy threat and aggro generation (+4% per point for most classes, or reduces threat by 3% per point up to -45% for Archer). Interacts with Tank Taunt and Assassin Stealth.";
+            case "VITALITY"     -> "Raises maximum health (Archer +0.5 HP, Assassin +0.75 HP, Tank/Healer/Swordsman +1.0 HP per point).";
+            case "GUARD"        -> "Adds Armor and Toughness (Archer +0.35/+0.10; Assassin +0.35/+0.05; Tank/Healer/Swordsman +0.75/+0.25 per point).";
+            case "MIGHT"        -> switch (rpgClass) {
+                case ASSASSIN -> "Adds melee damage: +0.45 per point through 25 points, then +0.18. Daggers gain proficiency; rear attacks can Backstab.";
+                case ARCHER -> "Adds melee damage: +0.20 per point through 25 points, then +0.08, capped at +8. Archer Precision separately boosts ranged damage.";
+                case TANK -> "Adds melee damage: +0.50 per point through 25 points, then +0.20, capped at +22. Hammer and claymore proficiency add weapon damage.";
+                case SWORDSMAN -> "Adds melee damage: +0.50 per point through 25 points, then +0.20, capped at +22. Sword mastery adds damage as you level.";
+                default -> "Adds melee damage: +0.50 per point through 25 points, then +0.20, capped at +22.";
+            };
+            case "PRECISION"    -> "Archer only: increases ranged projectile damage by +4% per point through 25 points, then +1.5% per point, up to a 3.0x total multiplier. Applies to bows, crossbows, and ranged attacks.";
+            case "ATTACK_SPEED" -> rpgClass == RpgClass.ASSASSIN
+                    ? "Assassin gains +0.05 per point through 20 points, then +0.02, capped at +1.10; daggers add +0.15 while held. Other classes cap at +0.55. Archer gains faster draw at +0.25."
+                    : rpgClass == RpgClass.ARCHER
+                    ? "Archer gains +0.035 attack speed per point through 15 points, then +0.012, capped at +0.55. At +0.25, bow and crossbow draw gains one extra tick per tick."
+                    : "Swordsman gains +0.035 attack speed per point through 15 points, then +0.012, capped at +0.55.";
+            case "AGILITY"      -> rpgClass == RpgClass.ASSASSIN
+                    ? "Raises Assassin movement speed by +0.007 per point, capped at +0.11 bonus speed."
+                    : rpgClass == RpgClass.ARCHER
+                    ? "Raises Archer movement speed by +0.006 per point, capped at +0.08 bonus speed."
+                    : "Raises Swordsman movement speed by +0.004 per point, capped at +0.08 bonus speed.";
+            case "PRESENCE"     -> rpgClass == RpgClass.TANK
+                    ? "Increases Tank mob aggro by 4% per point, with a 0.1x minimum multiplier."
+                    : "Reduces mob aggro by 3% per point, up to 45% reduction from base aggro, with a 0.25x minimum multiplier.";
+            case "SPIRIT"       -> "Increases Healer outgoing healing by 4% per point up to 25 points, then 1.5% per point, with a 3.0x total multiplier cap.";
             default             -> "";
         };
     }
@@ -277,6 +302,7 @@ public class StatScreen extends Screen {
                         : (rpgClass == RpgClass.ASSASSIN && stealthActive) ? " [STEALTH]" : "";
                 yield "Aggro " + String.format("%.2fx", mult) + tag;
             }
+            case "SPIRIT" -> "Healing " + String.format("%.2fx", ClassStatManager.getEffectiveHealingMultiplier(data));
             default -> "";
         };
     }
@@ -342,7 +368,7 @@ public class StatScreen extends Screen {
             int rgb = colorFor(hovered.type) & 0xFFFFFF;
             tip.add(Component.literal(nameFor(hovered.type))
                     .withStyle(s -> s.withBold(true).withColor(rgb)).getVisualOrderText());
-            tip.addAll(this.font.split(Component.literal(descFor(hovered.type))
+            tip.addAll(this.font.split(Component.literal(descFor(hovered.type, data.getSelectedClass()))
                     .withStyle(s -> s.withColor(0xBBBBBB)), 220));
             g.renderTooltip(this.font, tip, mouseX, mouseY);
         }

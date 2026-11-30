@@ -16,7 +16,8 @@ public class PlayerRpgData {
         PRECISION("precision"),
         AGILITY("agility"),
         PRESENCE("presence"),
-        ATTACK_SPEED("attack_speed");
+        ATTACK_SPEED("attack_speed"),
+        SPIRIT("spirit");
 
         private final String id;
 
@@ -217,6 +218,10 @@ public class PlayerRpgData {
         }
     }
 
+    public void clearActiveWindows() {
+        activeSkillUntilTick.clear();
+    }
+
     public int resetAllocatedStats() {
         int refunded = 0;
         for (StatType type : StatType.values()) {
@@ -402,6 +407,26 @@ public class PlayerRpgData {
     public void startCooldown(String skillId, long currentGameTime, int durationTicks) {
         if (com.tanishk.classesreborn.dev.DevCooldownTools.isNoCooldownsEnabled()) return;
         skillCooldownEndTick.put(skillId, currentGameTime + Math.max(1, durationTicks));
+    }
+
+    public void clearCooldown(String skillId) {
+        skillCooldownEndTick.remove(skillId);
+    }
+
+    public boolean reduceRemainingCooldowns(String excludedSkillId, long currentGameTime, double fraction, int minimumReductionTicks) {
+        if (com.tanishk.classesreborn.dev.DevCooldownTools.isNoCooldownsEnabled()) return false;
+        boolean changed = false;
+        for (Map.Entry<String, Long> entry : new ArrayList<>(skillCooldownEndTick.entrySet())) {
+            if (entry.getKey().equals(excludedSkillId) || entry.getValue() <= currentGameTime) continue;
+            long remaining = entry.getValue() - currentGameTime;
+            long reduction = Math.max(minimumReductionTicks, Math.round(remaining * fraction));
+            long newEnd = Math.max(currentGameTime, entry.getValue() - reduction);
+            if (newEnd < entry.getValue()) {
+                skillCooldownEndTick.put(entry.getKey(), newEnd);
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     public Map<String, Long> getAllCooldownEndTicks() {

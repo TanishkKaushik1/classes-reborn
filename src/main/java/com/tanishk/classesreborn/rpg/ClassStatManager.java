@@ -25,6 +25,9 @@ public final class ClassStatManager {
             ResourceLocation.fromNamespaceAndPath(MOD_ID, "class_knockback_resistance");
     private static final ResourceLocation ATTACK_SPEED_ID =
             ResourceLocation.fromNamespaceAndPath(MOD_ID, "class_attack_speed");
+    private static final ResourceLocation DAGGER_ATTACK_SPEED_ID =
+            ResourceLocation.fromNamespaceAndPath(MOD_ID, "assassin_dagger_attack_speed");
+    private static final double ASSASSIN_DAGGER_ATTACK_SPEED_BONUS = 0.15;
 
     private ClassStatManager() {
     }
@@ -51,22 +54,27 @@ public final class ClassStatManager {
         int agilityPts = Math.max(0, data.getStatPointsAllocated(PlayerRpgData.StatType.AGILITY));
 
         boolean isArcher = rpgClass == RpgClass.ARCHER;
-        double vitPerPt = isArcher ? 0.5 : 1.0;
-        double armorPerPt = isArcher ? 0.35 : 0.75;
-        double toughnessPerPt = isArcher ? 0.10 : 0.25;
-        double agilityPerPt = isArcher ? 0.006 : 0.004;
+        boolean isAssassin = rpgClass == RpgClass.ASSASSIN;
+        double vitPerPt = isArcher ? 0.5 : isAssassin ? 0.75 : 1.0;
+        double armorPerPt = isArcher || isAssassin ? 0.35 : 0.75;
+        double toughnessPerPt = isArcher ? 0.10 : isAssassin ? 0.05 : 0.25;
+        boolean agilityScales = isAssassin || isArcher || rpgClass == RpgClass.SWORDSMAN;
+        double agilityPerPt = isAssassin ? 0.007 : isArcher ? 0.006 : 0.004;
 
-        double mightBonus = isArcher
+        double mightBonus = rpgClass == RpgClass.HEALER ? 0.0 : isArcher
                 ? Math.min(8.0, applySoftCap(mightPts, 20, 0.20, 0.08))
+                : isAssassin
+                ? applySoftCap(mightPts, 25, 0.45, 0.18)
                 : Math.min(22.0, applySoftCap(mightPts, 25, 0.50, 0.20));
 
         double maxHealthValue = rpgClass.getMaxHealthBonus() + (vitPts * vitPerPt);
         double armorValue = rpgClass.getArmorBonus() + (guardPts * armorPerPt);
         double toughnessValue = rpgClass.getArmorToughnessBonus() + (guardPts * toughnessPerPt);
-        double speedBonus = Math.min(0.08, agilityPts * agilityPerPt);
+        double speedBonus = agilityScales ? Math.min(isAssassin ? 0.11 : 0.08, agilityPts * agilityPerPt) : 0.0;
         double speedValue = rpgClass.getMovementSpeedBonus() + speedBonus;
         double attackValue = rpgClass.getAttackDamageBonus() + mightBonus;
-        double attackSpeedValue = getEffectiveAttackSpeedBonus(data);
+        double attackSpeedValue = (isAssassin || isArcher || rpgClass == RpgClass.SWORDSMAN)
+                ? getEffectiveAttackSpeedBonus(data, isAssassin) : 0.0;
 
         setModifier(player, Attributes.MAX_HEALTH, MAX_HEALTH_ID, maxHealthValue, AttributeModifier.Operation.ADD_VALUE);
         setModifier(player, Attributes.ARMOR, ARMOR_ID, armorValue, AttributeModifier.Operation.ADD_VALUE);
@@ -76,6 +84,10 @@ public final class ClassStatManager {
         double kbRes = rpgClass == RpgClass.TANK ? com.tanishk.classesreborn.rpg.classes.tank.TankClass.KNOCKBACK_RESISTANCE_BONUS : 0.0;
         setModifier(player, Attributes.KNOCKBACK_RESISTANCE, KNOCKBACK_RESISTANCE_ID, kbRes, AttributeModifier.Operation.ADD_VALUE);
         setModifier(player, Attributes.ATTACK_SPEED, ATTACK_SPEED_ID, attackSpeedValue, AttributeModifier.Operation.ADD_VALUE);
+        boolean daggerEquipped = isAssassin
+                && com.tanishk.classesreborn.rpg.classes.assassin.AssassinSkills.isDaggerWeapon(player.getMainHandItem());
+        setModifier(player, Attributes.ATTACK_SPEED, DAGGER_ATTACK_SPEED_ID,
+                daggerEquipped ? ASSASSIN_DAGGER_ATTACK_SPEED_BONUS : 0.0, AttributeModifier.Operation.ADD_VALUE);
 
         if (player.getHealth() > player.getMaxHealth()) {
             player.setHealth(player.getMaxHealth());
@@ -83,13 +95,21 @@ public final class ClassStatManager {
     }
 
     public static double getEffectiveAttackSpeedBonus(PlayerRpgData data) {
+        RpgClass rpgClass = data.getSelectedClass();
+        if (rpgClass != RpgClass.ASSASSIN && rpgClass != RpgClass.ARCHER && rpgClass != RpgClass.SWORDSMAN) return 0.0;
+        return getEffectiveAttackSpeedBonus(data, rpgClass == RpgClass.ASSASSIN);
+    }
+
+    private static double getEffectiveAttackSpeedBonus(PlayerRpgData data, boolean assassin) {
         int atkSpeedPts = Math.max(0, data.getStatPointsAllocated(PlayerRpgData.StatType.ATTACK_SPEED));
-        double bonus = applySoftCap(atkSpeedPts, 15, 0.035, 0.012);
-        return Math.min(0.55, bonus);
+        if (assassin) {
+            return Math.min(1.10, applySoftCap(atkSpeedPts, 20, 0.05, 0.02));
+        }
+        return Math.min(0.55, applySoftCap(atkSpeedPts, 15, 0.035, 0.012));
     }
 
     public static int getExtraBowDrawTicksPerTick(Player player, PlayerRpgData data) {
-        if (player == null || data == null) return 0;
+        if (player == null || data == null || data.getSelectedClass() != RpgClass.ARCHER) return 0;
         double bonusAtkSpeed = getEffectiveAttackSpeedBonus(data);
         if (bonusAtkSpeed < 0.25) return 0;
         // Capped at +1 extra tick/tick so draw remains fast without skipping draw release timing
@@ -99,6 +119,7 @@ public final class ClassStatManager {
     public static double getEffectiveRangedMultiplier(PlayerRpgData data) {
         RpgClass rpgClass = data.getSelectedClass();
         double base = rpgClass == null ? 1.0 : rpgClass.getRangedDamageMultiplier();
+        if (rpgClass != RpgClass.ARCHER) return base;
         int precisionPts = Math.max(0, data.getStatPointsAllocated(PlayerRpgData.StatType.PRECISION));
         double perPt = rpgClass == RpgClass.ARCHER ? 0.04 : 0.025;
         double reducedPerPt = rpgClass == RpgClass.ARCHER ? 0.015 : 0.01;
@@ -108,7 +129,10 @@ public final class ClassStatManager {
 
     public static double getEffectiveHealingMultiplier(PlayerRpgData data) {
         RpgClass rpgClass = data.getSelectedClass();
-        return rpgClass == null ? 1.0 : rpgClass.getHealingMultiplier();
+        double base = rpgClass == null ? 1.0 : rpgClass.getHealingMultiplier();
+        if (rpgClass != RpgClass.HEALER) return base;
+        int spiritPts = Math.max(0, data.getStatPointsAllocated(PlayerRpgData.StatType.SPIRIT));
+        return Math.min(3.0, base + applySoftCap(spiritPts, 25, 0.04, 0.015));
     }
 
     public static double getEffectiveSaturationMultiplier(PlayerRpgData data) {
@@ -118,11 +142,33 @@ public final class ClassStatManager {
     public static double getEffectiveAggroMultiplier(PlayerRpgData data) {
         RpgClass rpgClass = data.getSelectedClass();
         double base = rpgClass == null ? 1.0 : rpgClass.getAggroMultiplier();
+        if (rpgClass == null) return base;
         int presencePts = Math.max(0, data.getStatPointsAllocated(PlayerRpgData.StatType.PRESENCE));
-        if (rpgClass == RpgClass.ARCHER) {
+        if (rpgClass == RpgClass.ARCHER || rpgClass == RpgClass.HEALER || rpgClass == RpgClass.ASSASSIN) {
             return Math.max(0.25, base - Math.min(0.45, presencePts * 0.03));
         }
-        return Math.max(0.1, base + presencePts * 0.04);
+        if (rpgClass == RpgClass.TANK) return Math.max(0.1, base + presencePts * 0.04);
+        return base;
+    }
+
+    public static boolean supportsStat(RpgClass rpgClass, PlayerRpgData.StatType stat) {
+        if (rpgClass == null || stat == null) return false;
+        return switch (rpgClass) {
+            case TANK -> stat == PlayerRpgData.StatType.VITALITY || stat == PlayerRpgData.StatType.GUARD
+                    || stat == PlayerRpgData.StatType.MIGHT || stat == PlayerRpgData.StatType.PRESENCE;
+            case HEALER -> stat == PlayerRpgData.StatType.VITALITY || stat == PlayerRpgData.StatType.GUARD
+                    || stat == PlayerRpgData.StatType.PRESENCE || stat == PlayerRpgData.StatType.SPIRIT;
+            case ARCHER -> stat == PlayerRpgData.StatType.VITALITY || stat == PlayerRpgData.StatType.GUARD
+                    || stat == PlayerRpgData.StatType.MIGHT || stat == PlayerRpgData.StatType.PRECISION
+                    || stat == PlayerRpgData.StatType.AGILITY || stat == PlayerRpgData.StatType.ATTACK_SPEED
+                    || stat == PlayerRpgData.StatType.PRESENCE;
+            case ASSASSIN -> stat == PlayerRpgData.StatType.VITALITY || stat == PlayerRpgData.StatType.GUARD
+                    || stat == PlayerRpgData.StatType.MIGHT || stat == PlayerRpgData.StatType.AGILITY
+                    || stat == PlayerRpgData.StatType.ATTACK_SPEED || stat == PlayerRpgData.StatType.PRESENCE;
+            case SWORDSMAN -> stat == PlayerRpgData.StatType.VITALITY || stat == PlayerRpgData.StatType.GUARD
+                    || stat == PlayerRpgData.StatType.MIGHT || stat == PlayerRpgData.StatType.AGILITY
+                    || stat == PlayerRpgData.StatType.ATTACK_SPEED;
+        };
     }
 
     public static void clearStats(Player player) {
@@ -135,6 +181,7 @@ public final class ClassStatManager {
         removeModifier(player, Attributes.ATTACK_DAMAGE, ATTACK_DAMAGE_ID);
         removeModifier(player, Attributes.KNOCKBACK_RESISTANCE, KNOCKBACK_RESISTANCE_ID);
         removeModifier(player, Attributes.ATTACK_SPEED, ATTACK_SPEED_ID);
+        removeModifier(player, Attributes.ATTACK_SPEED, DAGGER_ATTACK_SPEED_ID);
 
         if (player.getHealth() > player.getMaxHealth()) {
             player.setHealth(player.getMaxHealth());

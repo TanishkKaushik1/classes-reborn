@@ -2,10 +2,13 @@ package com.tanishk.classesreborn.rpg.classes.tank;
 
 import com.tanishk.classesreborn.network.SyncRpgDataPayload;
 import com.tanishk.classesreborn.rpg.PlayerRpgData;
+import com.tanishk.classesreborn.rpg.AllyHelper;
 import com.tanishk.classesreborn.rpg.RpgClass;
 import com.tanishk.classesreborn.rpg.skill.Skill;
 import com.tanishk.classesreborn.rpg.skill.SkillRegistry;
 import com.tanishk.classesreborn.rpg.skill.SkillTier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -37,6 +40,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class TankSkills {
     public static final String SHIELD_BASH = "tank_shield_bash";
@@ -53,12 +57,16 @@ public final class TankSkills {
     private static final int GATHER_CAST_TICKS = 20;     // 1.0 second cast
     private static final int GATHER_STUN_TICKS = 40;     // 2.0 seconds total (1s cast + 1s after)
     private static final int GATHER_INVINCIBLE_TICKS = 20; // 1.0 second after cast
+    private static final int ASSIST_ENGAGEMENT_TICKS = 1200;
 
     private static final Map<UUID, Long> TAUNT_UNTIL_TICK = new HashMap<>();
+    private static final Map<UUID, MobTaunt> MOB_TAUNTS = new HashMap<>();
     private static final Map<UUID, Long> INVINCIBLE_UNTIL_TICK = new HashMap<>();
     private static final Map<UUID, BashState> ACTIVE_BASH = new HashMap<>();
     private static final Map<UUID, GatherState> ACTIVE_GATHER = new HashMap<>();
     private static final Map<UUID, List<UUID>> ACTIVE_MINIONS = new HashMap<>();
+    private static final Set<UUID> SKILL_DAMAGE_IN_PROGRESS = ConcurrentHashMap.newKeySet();
+    private static final Map<UUID, Map<UUID, Long>> ENGAGED_TARGETS = new HashMap<>();
 
     private static final class BashState {
         final double dirX;
@@ -66,7 +74,7 @@ public final class TankSkills {
         final long startTick;
         final long endTick;
         final SkillTier tier;
-        final Set<Integer> hitEntityIds = new HashSet<>();
+        final Map<Integer, Long> nextDamageTickByEntityId = new HashMap<>();
 
         BashState(double dirX, double dirZ, long startTick, long endTick, SkillTier tier) {
             this.dirX = dirX;
@@ -78,6 +86,7 @@ public final class TankSkills {
     }
 
     private record GatherState(long endTick, double radius, SkillTier tier) {}
+    private record MobTaunt(UUID tankId, long untilTick) {}
 
     private TankSkills() {
     }
@@ -107,9 +116,43 @@ public final class TankSkills {
         return SkillRegistry.remainingTicks(INVINCIBLE_UNTIL_TICK, playerId, gameTime) > 0;
     }
 
+    public static boolean isSkillDamageInProgress(UUID playerId) {
+        return SKILL_DAMAGE_IN_PROGRESS.contains(playerId);
+    }
+
+    public static void recordEngagement(ServerPlayer tank, LivingEntity target, long gameTime) {
+        if (target == null || !AllyHelper.isHostileTarget(target, tank)) return;
+        ENGAGED_TARGETS.computeIfAbsent(target.getUUID(), ignored -> new HashMap<>())
+                .put(tank.getUUID(), gameTime + ASSIST_ENGAGEMENT_TICKS);
+    }
+
+    public static boolean wasEngagedBy(ServerPlayer tank, LivingEntity target, long gameTime) {
+        Map<UUID, Long> engagements = ENGAGED_TARGETS.get(target.getUUID());
+        if (engagements == null) return false;
+        engagements.entrySet().removeIf(entry -> gameTime >= entry.getValue());
+        boolean engaged = engagements.containsKey(tank.getUUID());
+        if (engagements.isEmpty()) ENGAGED_TARGETS.remove(target.getUUID());
+        return engaged;
+    }
+
+    public static void clearEngagement(LivingEntity target) {
+        ENGAGED_TARGETS.remove(target.getUUID());
+    }
+
+    public static @Nullable UUID getTauntOwner(Mob mob, long gameTime) {
+        MobTaunt taunt = MOB_TAUNTS.get(mob.getUUID());
+        if (taunt == null) return null;
+        if (gameTime >= taunt.untilTick()) {
+            MOB_TAUNTS.remove(mob.getUUID());
+            return null;
+        }
+        return taunt.tankId();
+    }
+
     /** Passive: Hammer Proficiency & Claymore Proficiency. */
     public static void onPlayerMeleeAttack(ServerPlayer attacker, PlayerRpgData data, LivingIncomingDamageEvent event) {
         if (data.getSelectedClass() != RpgClass.TANK) return;
+        recordEngagement(attacker, event.getEntity(), attacker.level().getGameTime());
         ItemStack weapon = attacker.getMainHandItem();
         if (weapon.isEmpty()) return;
 
@@ -159,6 +202,15 @@ public final class TankSkills {
         return best;
     }
 
+    public static @Nullable UUID getMinionOwner(Entity minion) {
+        if (minion == null) return null;
+        UUID minionId = minion.getUUID();
+        for (Map.Entry<UUID, List<UUID>> entry : ACTIVE_MINIONS.entrySet()) {
+            if (entry.getValue().contains(minionId)) return entry.getKey();
+        }
+        return null;
+    }
+
     public static void tick(ServerPlayer player, PlayerRpgData data, long gameTime) {
         UUID id = player.getUUID();
         if (!isTaunting(id, gameTime)) TAUNT_UNTIL_TICK.remove(id);
@@ -167,6 +219,7 @@ public final class TankSkills {
         if (!(player.level() instanceof ServerLevel level)) return;
 
         boolean synced = false;
+        enforceMobTaunts(player, level, gameTime);
         synced |= tickShieldBash(player, data, level, gameTime);
         synced |= tickGather(player, data, level, gameTime);
         synced |= tickMinions(player, data, level, gameTime);
@@ -212,9 +265,11 @@ public final class TankSkills {
             // Final stopping-area stun (2.0 blocks base + slow tier scaling)
             double stunRadius = 2.0 + bash.tier.tierIndex() * 0.5;
             AABB stunBox = player.getBoundingBox().inflate(stunRadius);
-            for (Mob mob : level.getEntitiesOfClass(Mob.class, stunBox, m -> m instanceof Enemy && m.isAlive())) {
+            for (Mob mob : level.getEntitiesOfClass(Mob.class, stunBox,
+                    m -> AllyHelper.isHostileTarget(m, player) && m.distanceToSqr(player) <= stunRadius * stunRadius)) {
                 applyStunAndTaunt(mob, player, STUN_TICKS_BASH);
             }
+            TAUNT_UNTIL_TICK.put(id, gameTime + STUN_TICKS_BASH);
 
             level.playSound(null, player.blockPosition(), SoundEvents.RAVAGER_ROAR, SoundSource.PLAYERS, 0.85f, 0.9f);
             level.sendParticles(ParticleTypes.EXPLOSION, player.getX(), player.getY() + 0.5, player.getZ(), 1, 0, 0, 0, 0);
@@ -235,12 +290,19 @@ public final class TankSkills {
         AABB bashBox = player.getBoundingBox().inflate(1.25).move(bash.dirX * 0.9, 0.0, bash.dirZ * 0.9);
         float pushDamage = 3.0f + bash.tier.tierIndex() * 0.5f;
 
-        for (Mob mob : level.getEntitiesOfClass(Mob.class, bashBox, m -> m instanceof Enemy && m.isAlive())) {
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, bashBox, m -> AllyHelper.isHostileTarget(m, player))) {
             mob.setPos(frontX, Math.max(mob.getY(), player.getY()), frontZ);
             mob.setDeltaMovement(bash.dirX * speed, 0.05, bash.dirZ * speed);
             applyStunAndTaunt(mob, player, STUN_TICKS_BASH);
-            if (bash.hitEntityIds.add(mob.getId()) || (gameTime - bash.startTick) % 10 == 0) {
-                mob.hurt(player.damageSources().playerAttack(player), pushDamage);
+            Long nextDamageTick = bash.nextDamageTickByEntityId.get(mob.getId());
+            if (nextDamageTick == null || gameTime >= nextDamageTick) {
+                SKILL_DAMAGE_IN_PROGRESS.add(player.getUUID());
+                try {
+                    mob.hurt(player.damageSources().playerAttack(player), pushDamage);
+                } finally {
+                    SKILL_DAMAGE_IN_PROGRESS.remove(player.getUUID());
+                }
+                bash.nextDamageTickByEntityId.put(mob.getId(), gameTime + 10);
             }
         }
 
@@ -261,10 +323,12 @@ public final class TankSkills {
 
         ACTIVE_GATHER.put(id, new GatherState(gameTime + GATHER_CAST_TICKS, radius, tier));
         data.startActiveWindow(GATHER, gameTime, GATHER_CAST_TICKS);
+        TAUNT_UNTIL_TICK.put(id, gameTime + GATHER_STUN_TICKS);
 
         // Stun nearby enemies for 2s total (1s cast + 1s after)
         AABB box = player.getBoundingBox().inflate(radius);
-        for (Mob mob : level.getEntitiesOfClass(Mob.class, box, m -> m instanceof Enemy && m.isAlive())) {
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, box,
+                m -> AllyHelper.isHostileTarget(m, player) && m.distanceToSqr(player) <= radius * radius)) {
             applyStunAndTaunt(mob, player, GATHER_STUN_TICKS);
         }
 
@@ -280,7 +344,8 @@ public final class TankSkills {
 
         // Pull enemies inward toward the Tank during the 1-second cast
         AABB box = player.getBoundingBox().inflate(gather.radius);
-        for (Mob mob : level.getEntitiesOfClass(Mob.class, box, m -> m instanceof Enemy && m.isAlive())) {
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, box,
+                m -> AllyHelper.isHostileTarget(m, player) && m.distanceToSqr(player) <= gather.radius * gather.radius)) {
             double dx = player.getX() - mob.getX();
             double dy = player.getY() - mob.getY();
             double dz = player.getZ() - mob.getZ();
@@ -321,8 +386,8 @@ public final class TankSkills {
 
         long gameTime = level.getGameTime();
         int count = 1 + tier.tierIndex();
-        double statPct = 0.20 + tier.tierIndex() * 0.05;
-        double soldierHp = Math.max(4.0, player.getMaxHealth() * statPct);
+        double statPct = 0.40 + tier.tierIndex() * 0.05;
+        double soldierHp = Math.max(12.0, player.getMaxHealth() * statPct);
         float soldierShield = (float) Math.max(0.0, player.getAbsorptionAmount() * statPct);
         double kbRes = Math.min(0.85, 0.50 + tier.tierIndex() * 0.05);
 
@@ -347,6 +412,14 @@ public final class TankSkills {
 
             AttributeInstance scaleAttr = soldier.getAttribute(Attributes.SCALE);
             if (scaleAttr != null) scaleAttr.setBaseValue(0.85);
+
+            Vec3 spawn = findSafeSpawn(level, player, i, count, soldier);
+            if (spawn == null) {
+                soldier.discard();
+                continue;
+            }
+            soldier.setPos(spawn.x, spawn.y, spawn.z);
+            soldier.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, ONE_MINUTE_TICKS, 0, false, false));
 
             AttributeInstance maxHpAttr = soldier.getAttribute(Attributes.MAX_HEALTH);
             if (maxHpAttr != null) maxHpAttr.setBaseValue(soldierHp);
@@ -408,11 +481,13 @@ public final class TankSkills {
         if (aliveSoldiers.isEmpty()) return false;
 
         AABB aggroArea = player.getBoundingBox().inflate(14.0);
-        List<Mob> nearbyEnemies = level.getEntitiesOfClass(Mob.class, aggroArea, m -> m instanceof Enemy && m.isAlive());
+        List<Mob> nearbyEnemies = level.getEntitiesOfClass(Mob.class, aggroArea,
+                m -> AllyHelper.isHostileTarget(m, player) && m.distanceToSqr(player) <= 196.0);
         List<Player> nearbyPlayers = level.getEntitiesOfClass(Player.class, aggroArea, LivingEntity::isAlive);
 
         if (gameTime % 5 == 0) {
             for (Mob enemy : nearbyEnemies) {
+                if (getTauntOwner(enemy, gameTime) != null) continue;
                 Mob nearestSoldier = null;
                 double bestSq = Double.MAX_VALUE;
                 for (Mob soldier : aliveSoldiers) {
@@ -424,6 +499,9 @@ public final class TankSkills {
                 }
                 if (nearestSoldier != null && enemy.getTarget() != nearestSoldier) {
                     enemy.setTarget(nearestSoldier);
+                    UUID ownerId = getMinionOwner(nearestSoldier);
+                    ServerPlayer owner = ownerId == null ? null : level.getServer().getPlayerList().getPlayer(ownerId);
+                    if (owner != null) recordEngagement(owner, enemy, gameTime);
                 }
             }
         }
@@ -488,10 +566,61 @@ public final class TankSkills {
     }
 
     private static void applyStunAndTaunt(Mob mob, ServerPlayer tank, int stunTicks) {
+        recordEngagement(tank, mob, tank.level().getGameTime());
+        MOB_TAUNTS.put(mob.getUUID(), new MobTaunt(tank.getUUID(), tank.level().getGameTime() + stunTicks));
         mob.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, stunTicks, 10, false, true));
         mob.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, stunTicks, 2, false, true));
         mob.getNavigation().stop();
         mob.setTarget(tank);
+    }
+
+    private static void enforceMobTaunts(ServerPlayer tank, ServerLevel level, long gameTime) {
+        Iterator<Map.Entry<UUID, MobTaunt>> iterator = MOB_TAUNTS.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<UUID, MobTaunt> entry = iterator.next();
+            MobTaunt taunt = entry.getValue();
+            if (gameTime >= taunt.untilTick()) {
+                iterator.remove();
+                continue;
+            }
+            if (!taunt.tankId().equals(tank.getUUID())) continue;
+            Entity entity = level.getEntity(entry.getKey());
+            if (entity instanceof Mob mob && mob.isAlive() && mob.getTarget() != tank) {
+                mob.setTarget(tank);
+            } else if (!(entity instanceof Mob)) {
+                iterator.remove();
+            }
+        }
+    }
+
+    private static boolean isShadowSoldier(Entity entity) {
+        return entity.getTags().contains(SHADOW_SOLDIER_TAG);
+    }
+
+    private static @Nullable Vec3 findSafeSpawn(ServerLevel level, ServerPlayer player, int index, int count, WitherSkeleton soldier) {
+        for (int attempt = 0; attempt < 16; attempt++) {
+            double angle = Math.PI * 2.0 * (index / (double) count + attempt / 16.0);
+            double radius = attempt < 8 ? 2.5 : 1.5;
+            double x = player.getX() + Math.cos(angle) * radius;
+            double z = player.getZ() + Math.sin(angle) * radius;
+            BlockPos base = BlockPos.containing(x, player.getY(), z);
+            for (int dy : new int[]{0, 1, -1}) {
+                BlockPos feet = base.offset(0, dy, 0);
+                BlockPos floor = feet.below();
+                if (!level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)) continue;
+                double sx = feet.getX() + 0.5;
+                double sy = feet.getY();
+                double sz = feet.getZ() + 0.5;
+                soldier.setPos(sx, sy, sz);
+                if (level.noCollision(soldier)) return new Vec3(sx, sy, sz);
+            }
+        }
+        BlockPos feet = player.blockPosition();
+        if (level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP)) {
+            soldier.setPos(player.getX(), player.getY(), player.getZ());
+            if (level.noCollision(soldier)) return player.position();
+        }
+        return null;
     }
 
     private static @Nullable Mob findClosestEnemy(Mob soldier, List<Mob> enemies) {

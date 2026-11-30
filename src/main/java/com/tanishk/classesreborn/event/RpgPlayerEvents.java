@@ -3,6 +3,8 @@ package com.tanishk.classesreborn.event;
 import com.tanishk.classesreborn.item.ModItems;
 import com.tanishk.classesreborn.network.SyncRpgDataPayload;
 import com.tanishk.classesreborn.rpg.ClassStatManager;
+import com.tanishk.classesreborn.rpg.AllyHelper;
+import com.tanishk.classesreborn.rpg.classes.assassin.AssassinSkills;
 import com.tanishk.classesreborn.rpg.PlayerRpgData;
 import com.tanishk.classesreborn.rpg.RpgClass;
 import com.tanishk.classesreborn.rpg.skill.SkillRegistry;
@@ -41,6 +43,8 @@ public class RpgPlayerEvents {
 
         ClassStatManager.applyStats(player, data);
         PacketDistributor.sendToPlayer(player, SyncRpgDataPayload.from(data));
+        PacketDistributor.sendToPlayer(player, new com.tanishk.classesreborn.dev.DevCooldownTools.CooldownStatePayload(
+                com.tanishk.classesreborn.dev.DevCooldownTools.isNoCooldownsEnabled()));
     }
 
     @SubscribeEvent
@@ -85,43 +89,66 @@ public class RpgPlayerEvents {
 
     @SubscribeEvent
     public void onLivingDeath(LivingDeathEvent event) {
-        if (!(event.getSource().getEntity() instanceof ServerPlayer killer)) return;
         LivingEntity victim = event.getEntity();
         if (victim instanceof Player) return;
+
+        ServerPlayer killer = event.getSource().getEntity() instanceof ServerPlayer player ? player : null;
+        if (killer == null && event.getSource().getEntity() != null) {
+            var ownerId = com.tanishk.classesreborn.rpg.classes.tank.TankSkills.getMinionOwner(event.getSource().getEntity());
+            if (ownerId != null && victim.level() instanceof net.minecraft.server.level.ServerLevel level) {
+                killer = level.getServer().getPlayerList().getPlayer(ownerId);
+            }
+        }
+        if (killer == null || !killer.isAlive()) return;
+
+        if (victim.level() instanceof net.minecraft.server.level.ServerLevel level) {
+            AssassinSkills.onTargetKilled(killer, victim, level.getGameTime());
+        }
 
         PlayerRpgData data = PlayerRpgData.get(killer);
         if (!data.hasSelectedClass()) return;
 
         int xpGain = Math.max(5, Math.round(victim.getMaxHealth() * 0.75f));
-        int levelsGained = data.addXp(xpGain);
-
-        if (levelsGained > 0) {
-            ClassStatManager.applyStats(killer, data);
-            killer.sendSystemMessage(
-                    Component.literal("Level Up! You are now Level " + data.getLevel() + " (+1 Skill Point)")
-            );
+        awardXp(killer, data, xpGain);
+        for (ServerPlayer teammate : killer.serverLevel().players()) {
+            if (teammate == killer || !teammate.isAlive() || teammate.distanceToSqr(victim) > 400.0
+                    || !AllyHelper.isTeammate(killer, teammate)) continue;
+            PlayerRpgData assistData = PlayerRpgData.get(teammate);
+            if (!assistData.hasSelectedClass()) continue;
+            if (assistData.getSelectedClass() == RpgClass.TANK
+                    && !com.tanishk.classesreborn.rpg.classes.tank.TankSkills.wasEngagedBy(teammate, victim,
+                    killer.serverLevel().getGameTime())) continue;
+            awardXp(teammate, assistData, Math.max(1, Math.round(xpGain * 0.60f)));
         }
+        com.tanishk.classesreborn.rpg.classes.tank.TankSkills.clearEngagement(victim);
+    }
 
-        PacketDistributor.sendToPlayer(killer, SyncRpgDataPayload.from(data));
+    private static void awardXp(ServerPlayer player, PlayerRpgData data, int amount) {
+        int levelsGained = data.addXp(amount);
+        if (levelsGained > 0) {
+            ClassStatManager.applyStats(player, data);
+            player.sendSystemMessage(Component.literal("Level Up! You are now Level " + data.getLevel() + " (+1 Skill Point)"));
+        }
+        PacketDistributor.sendToPlayer(player, SyncRpgDataPayload.from(data));
     }
 
     @SubscribeEvent
     public void onEquipmentChange(LivingEquipmentChangeEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
-        if (event.getSlot() != EquipmentSlot.OFFHAND) return;
-
-        ItemStack newStack = event.getTo();
-        if (!(newStack.getItem() instanceof ShieldItem)) return;
-
         PlayerRpgData data = PlayerRpgData.get(player);
-        if (data.getSelectedClass() != RpgClass.ARCHER) return;
+        if (data.getSelectedClass() == RpgClass.ASSASSIN) {
+            // Dagger proficiency includes a held-weapon attack-speed modifier.
+            ClassStatManager.applyStats(player, data);
+        }
+        if (event.getSlot() != EquipmentSlot.OFFHAND || !(event.getTo().getItem() instanceof ShieldItem)) return;
+        if (data.getSelectedClass() != RpgClass.ARCHER && data.getSelectedClass() != RpgClass.ASSASSIN) return;
 
-        ItemStack copy = newStack.copy();
+        ItemStack copy = event.getTo().copy();
         player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
         if (!player.getInventory().add(copy)) {
             player.drop(copy, false);
         }
-        player.displayClientMessage(Component.literal("Archers cannot equip shields!"), true);
+        player.displayClientMessage(Component.literal("Your class cannot equip shields!"), true);
     }
 
     @SubscribeEvent
@@ -130,9 +157,9 @@ public class RpgPlayerEvents {
         if (!(event.getItem().getItem() instanceof ShieldItem)) return;
 
         PlayerRpgData data = PlayerRpgData.get(player);
-        if (data.getSelectedClass() == RpgClass.ARCHER) {
+        if (data.getSelectedClass() == RpgClass.ARCHER || data.getSelectedClass() == RpgClass.ASSASSIN) {
             event.setCanceled(true);
-            player.displayClientMessage(Component.literal("Archers cannot use shields!"), true);
+            player.displayClientMessage(Component.literal("Your class cannot use shields!"), true);
         }
     }
 

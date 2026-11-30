@@ -13,6 +13,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.MinecraftServer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
@@ -44,19 +45,37 @@ public final class DevCooldownTools {
                 ToggleCooldownPayload.STREAM_CODEC,
                 ToggleCooldownPayload::handle
         );
+        registrar.playToClient(
+                CooldownStatePayload.TYPE,
+                CooldownStatePayload.STREAM_CODEC,
+                CooldownStatePayload::handle
+        );
     }
 
     public static void addSkillTreeToggleButton(Consumer<Button> widgetAdder, int x, int y) {
-        widgetAdder.accept(Button.builder(buttonLabel(), btn -> {
-            boolean next = !noCooldowns;
-            noCooldowns = next;
-            btn.setMessage(buttonLabel());
-            PacketDistributor.sendToServer(new ToggleCooldownPayload(next));
-        }).bounds(x, y, 92, 20).build());
+        Button button = Button.builder(buttonLabel(noCooldowns), btn -> {
+            btn.active = false;
+            PacketDistributor.sendToServer(new ToggleCooldownPayload(!noCooldowns));
+        })
+                .bounds(x, y, 92, 20).build();
+        skillTreeButton = button;
+        widgetAdder.accept(button);
     }
 
-    private static Component buttonLabel() {
-        return Component.literal("DEV CD: " + (noCooldowns ? "OFF" : "ON"));
+    private static volatile Button skillTreeButton;
+
+    private static Component buttonLabel(boolean enabled) {
+        return Component.literal("No CD: " + (enabled ? "ON" : "OFF"))
+                .withStyle(style -> style.withColor(enabled ? 0x55DD55 : 0xAAAAAA));
+    }
+
+    private static void applyClientState(boolean enabled) {
+        setNoCooldownsEnabled(enabled);
+        Button button = skillTreeButton;
+        if (button != null) {
+            button.setMessage(buttonLabel(enabled));
+            button.active = true;
+        }
     }
 
     public static void registerCommand(LiteralArgumentBuilder<CommandSourceStack> rpgRoot) {
@@ -65,24 +84,43 @@ public final class DevCooldownTools {
                 .then(Commands.literal("nocd")
                         .executes(ctx -> toggle(ctx.getSource(), !noCooldowns))
                         .then(Commands.argument("enabled", BoolArgumentType.bool())
-                                .executes(ctx -> toggle(ctx.getSource(), BoolArgumentType.getBool(ctx, "enabled"))))));
+                                .executes(ctx -> toggle(ctx.getSource(), BoolArgumentType.getBool(ctx, "enabled"))))))
+                .then(Commands.literal("clearcd")
+                        .executes(ctx -> clearCooldowns(ctx.getSource())));
     }
 
     private static int toggle(CommandSourceStack source, boolean enabled) {
         setNoCooldownsEnabled(enabled);
+        MinecraftServer server = source.getServer();
+        if (enabled) for (ServerPlayer player : server.getPlayerList().getPlayers()) clearPlayerCooldowns(player);
+        syncStateToAll(server);
+        source.sendSuccess(() -> Component.literal("[DEV] No Cooldowns: " + (enabled ? "ON" : "OFF")), true);
+        return 1;
+    }
+
+    private static int clearCooldowns(CommandSourceStack source) {
         if (source.getEntity() instanceof ServerPlayer player) {
-            applyToggleForPlayer(player, enabled);
+            clearPlayerCooldowns(player);
+            source.sendSuccess(() -> Component.literal("[DEV] Cleared your cooldowns and recast delays."), false);
+        } else {
+            for (ServerPlayer player : source.getServer().getPlayerList().getPlayers()) clearPlayerCooldowns(player);
+            source.sendSuccess(() -> Component.literal("[DEV] Cleared cooldowns and recast delays for online players."), true);
         }
         return 1;
     }
 
-    private static void applyToggleForPlayer(ServerPlayer player, boolean enabled) {
-        if (enabled) {
-            PlayerRpgData data = PlayerRpgData.get(player);
-            data.setCooldownEndTicks(Collections.emptyMap());
-            PacketDistributor.sendToPlayer(player, SyncRpgDataPayload.from(data));
+    private static void clearPlayerCooldowns(ServerPlayer player) {
+        PlayerRpgData data = PlayerRpgData.get(player);
+        data.setCooldownEndTicks(Collections.emptyMap());
+        data.clearActiveWindows();
+        com.tanishk.classesreborn.rpg.skill.SkillRegistry.clearRecastDelays(player.getUUID());
+        PacketDistributor.sendToPlayer(player, SyncRpgDataPayload.from(data));
+    }
+
+    private static void syncStateToAll(MinecraftServer server) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            PacketDistributor.sendToPlayer(player, new CooldownStatePayload(noCooldowns));
         }
-        player.sendSystemMessage(Component.literal("[DEV] Cooldowns: " + (enabled ? "OFF (No Cooldown)" : "ON (Normal)")));
     }
 
     public record ToggleCooldownPayload(boolean noCooldownsEnabled) implements CustomPacketPayload {
@@ -104,8 +142,29 @@ public final class DevCooldownTools {
             context.enqueueWork(() -> {
                 if (!(context.player() instanceof ServerPlayer serverPlayer)) return;
                 setNoCooldownsEnabled(payload.noCooldownsEnabled);
-                applyToggleForPlayer(serverPlayer, payload.noCooldownsEnabled);
+                MinecraftServer server = serverPlayer.server;
+                if (payload.noCooldownsEnabled) {
+                    for (ServerPlayer player : server.getPlayerList().getPlayers()) clearPlayerCooldowns(player);
+                }
+                syncStateToAll(server);
             });
+        }
+    }
+
+    public record CooldownStatePayload(boolean noCooldownsEnabled) implements CustomPacketPayload {
+        public static final Type<CooldownStatePayload> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath("classesreborn", "dev_cooldown_state"));
+        public static final StreamCodec<FriendlyByteBuf, CooldownStatePayload> STREAM_CODEC =
+                StreamCodec.of((buf, payload) -> buf.writeBoolean(payload.noCooldownsEnabled),
+                        buf -> new CooldownStatePayload(buf.readBoolean()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+
+        public static void handle(CooldownStatePayload payload, IPayloadContext context) {
+            context.enqueueWork(() -> applyClientState(payload.noCooldownsEnabled));
         }
     }
 }

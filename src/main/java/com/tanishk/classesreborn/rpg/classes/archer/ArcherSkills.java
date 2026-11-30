@@ -2,6 +2,7 @@ package com.tanishk.classesreborn.rpg.classes.archer;
 
 import com.tanishk.classesreborn.network.PlaySkillAnimationPayload;
 import com.tanishk.classesreborn.network.SyncRpgDataPayload;
+import com.tanishk.classesreborn.rpg.AllyHelper;
 import com.tanishk.classesreborn.rpg.PlayerRpgData;
 import com.tanishk.classesreborn.rpg.RpgClass;
 import com.tanishk.classesreborn.rpg.skill.Skill;
@@ -26,8 +27,10 @@ import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -50,11 +53,15 @@ public final class ArcherSkills {
     private static final int TWO_MINUTES_TICKS = 2400;
     private static final int ONE_MINUTE_TICKS = 1200;
     private static final int LEAP_RECAST_DELAY_TICKS = 75;
-    private static final int MARK_DURATION_TICKS = 600;
-    private static final int MARK_IFRAME_TICKS = 16;
+    private static final int MARK_DURATION_TICKS = 360;
+    private static final int MARK_COOLDOWN_TICKS = 440;
+    private static final int MARK_SLIDE_TICKS = 13;
+    private static final double MARK_SLIDE_MAX_DISTANCE = 10.5;
+    private static final int MARK_IFRAME_TICKS = 13;
     private static final int BARRAGE_WINDOW_TICKS = 300;
     private static final int BARRAGE_RAIN_DURATION_TICKS = 40;
     private static final String MARK_SLIDE_ANIMATION = "slide";
+    private static final String BARRAGE_RAIN_ARROW_TAG = "classesreborn_arrow_barrage_rain";
 
     public record MarkedInfo(UUID archerId, long expiresAtTick, float damageMultiplier) {}
 
@@ -73,17 +80,42 @@ public final class ArcherSkills {
 
     private static final Map<UUID, Long> DASH_BOOST_UNTIL_TICK = new HashMap<>();
     private static final Map<UUID, Long> MARK_IFRAME_UNTIL_TICK = new HashMap<>();
+    private static final Map<UUID, MarkSlideState> ACTIVE_MARK_SLIDES = new HashMap<>();
     private static final Map<UUID, MarkedInfo> MARKED_TARGETS = new HashMap<>();
     private static final Map<UUID, Integer> BARRAGE_POWER_TIER = new HashMap<>();
+    private static final Map<UUID, Integer> BARRAGE_ARROW_POWER_TIER = new HashMap<>();
     private static final Set<UUID> PRIMED_BARRAGE_ARROWS = ConcurrentHashMap.newKeySet();
     private static final List<BarrageRainZone> ACTIVE_BARRAGE_ZONES = new ArrayList<>();
+
+    private static final class MarkSlideState {
+        final ResourceKey<Level> dimension;
+        final double directionX;
+        final double directionZ;
+        final double totalDistance;
+        final double startY;
+        final long startTick;
+        final long endTick;
+        final boolean previousNoPhysics;
+        double movedDistance;
+
+        MarkSlideState(ServerPlayer player, double directionX, double directionZ, double totalDistance, long startTick) {
+            this.dimension = player.level().dimension();
+            this.directionX = directionX;
+            this.directionZ = directionZ;
+            this.totalDistance = totalDistance;
+            this.startY = player.getY();
+            this.startTick = startTick;
+            this.endTick = startTick + MARK_SLIDE_TICKS;
+            this.previousNoPhysics = player.noPhysics;
+        }
+    }
 
     private ArcherSkills() {
     }
 
     public static void register(Consumer<Skill> registrar) {
         registrar.accept(new Skill(DASH, RpgClass.ARCHER, 1, 70, ArcherSkills::castDash));
-        registrar.accept(new Skill(MARK, RpgClass.ARCHER, 1, 360, ArcherSkills::castMark));
+        registrar.accept(new Skill(MARK, RpgClass.ARCHER, 1, MARK_COOLDOWN_TICKS, ArcherSkills::castMark));
         registrar.accept(new Skill(LEAP, RpgClass.ARCHER, 1, ONE_MINUTE_TICKS, ArcherSkills::castLeap));
         registrar.accept(new Skill(ARROW_BARRAGE, RpgClass.ARCHER, 1, 400, ArcherSkills::castArrowBarrage));
     }
@@ -120,6 +152,9 @@ public final class ArcherSkills {
         }
         data.clearActiveWindow(ARROW_BARRAGE);
         PRIMED_BARRAGE_ARROWS.add(arrow.getUUID());
+        BARRAGE_ARROW_POWER_TIER.put(arrow.getUUID(), BARRAGE_POWER_TIER.getOrDefault(player.getUUID(), 0));
+        BARRAGE_POWER_TIER.remove(player.getUUID());
+        PacketDistributor.sendToPlayer(player, SyncRpgDataPayload.from(data));
     }
 
     public static boolean tryTriggerBarrageImpact(AbstractArrow arrow, Vec3 impactPos) {
@@ -130,8 +165,8 @@ public final class ArcherSkills {
             return false;
         }
 
-        int powerTier = BARRAGE_POWER_TIER.getOrDefault(archer.getUUID(), 0);
-        BARRAGE_POWER_TIER.remove(archer.getUUID());
+        int powerTier = BARRAGE_ARROW_POWER_TIER.getOrDefault(arrow.getUUID(), 0);
+        BARRAGE_ARROW_POWER_TIER.remove(arrow.getUUID());
 
         ItemStack templateStack = arrow.getPickupItemStackOrigin().copy();
         if (templateStack.isEmpty()) {
@@ -173,7 +208,17 @@ public final class ArcherSkills {
         return true;
     }
 
+    public static boolean isBarrageArrow(AbstractArrow arrow) {
+        return arrow.getTags().contains(BARRAGE_RAIN_ARROW_TAG) || PRIMED_BARRAGE_ARROWS.contains(arrow.getUUID());
+    }
+
+    public static boolean shouldCancelBarrageFriendlyHit(AbstractArrow arrow, LivingEntity target) {
+        return isBarrageArrow(arrow) && arrow.getOwner() instanceof ServerPlayer archer
+                && AllyHelper.isAlliedOrMinion(target, archer);
+    }
+
     public static void tick(ServerPlayer player, PlayerRpgData data, long gameTime) {
+        tickMarkSlide(player, gameTime);
         if (!hasDashBoost(player.getUUID(), gameTime)) {
             DASH_BOOST_UNTIL_TICK.remove(player.getUUID());
         }
@@ -191,7 +236,7 @@ public final class ArcherSkills {
                 LivingEntity nearestMarked = null;
                 double bestDistSq = 12.25;
                 for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, arrow.getBoundingBox().inflate(5.5),
-                        e -> e.isAlive() && MARKED_TARGETS.containsKey(e.getUUID()))) {
+                        e -> AllyHelper.isHostileTarget(e, player) && MARKED_TARGETS.containsKey(e.getUUID()))) {
                     MarkedInfo info = MARKED_TARGETS.get(candidate.getUUID());
                     if (info != null && gameTime < info.expiresAtTick() && info.archerId().equals(player.getUUID())) {
                         double dSq = arrow.distanceToSqr(candidate);
@@ -229,6 +274,55 @@ public final class ArcherSkills {
             player.displayClientMessage(Component.literal("Leap window ended - 1m cooldown started."), true);
             PacketDistributor.sendToPlayer(player, SyncRpgDataPayload.from(data));
         }
+        long markEndTick = data.getActiveWindowEndTick(MARK);
+        if (markEndTick > 0 && gameTime >= markEndTick) data.clearActiveWindow(MARK);
+    }
+
+    private static void tickMarkSlide(ServerPlayer player, long gameTime) {
+        UUID id = player.getUUID();
+        MarkSlideState slide = ACTIVE_MARK_SLIDES.get(id);
+        if (slide == null) return;
+        if (!slide.dimension.equals(player.level().dimension()) || !player.isAlive()) {
+            ACTIVE_MARK_SLIDES.remove(id);
+            player.noPhysics = slide.previousNoPhysics;
+            return;
+        }
+        if (gameTime <= slide.startTick) return;
+
+        long remainingTicks = Math.max(1L, slide.endTick - gameTime + 1L);
+        double remainingDistance = Math.max(0.0, slide.totalDistance - slide.movedDistance);
+        double stepDistance = Math.min(remainingDistance, remainingDistance / remainingTicks);
+        if (stepDistance > 1.0E-5 && player.level() instanceof ServerLevel level) {
+            double dx = slide.directionX * stepDistance;
+            double dz = slide.directionZ * stepDistance;
+            int substeps = Math.max(1, (int) Math.ceil(stepDistance / 0.15));
+            AABB startBox = player.getBoundingBox();
+            boolean clear = true;
+            for (int i = 1; i <= substeps; i++) {
+                double subX = dx * i / substeps;
+                double subZ = dz * i / substeps;
+                AABB nextBox = startBox.move(subX, 0.0, subZ);
+                if (level.getBlockCollisions(player, nextBox).iterator().hasNext()) {
+                    clear = false;
+                    break;
+                }
+            }
+            if (clear) {
+                player.setPos(player.getX() + dx, slide.startY, player.getZ() + dz);
+                slide.movedDistance += stepDistance;
+                player.setDeltaMovement(Vec3.ZERO);
+                player.fallDistance = 0.0f;
+                player.hurtMarked = true;
+            } else {
+                player.setDeltaMovement(Vec3.ZERO);
+            }
+        }
+
+        if (gameTime >= slide.endTick) {
+            ACTIVE_MARK_SLIDES.remove(id);
+            player.noPhysics = slide.previousNoPhysics;
+            player.setDeltaMovement(Vec3.ZERO);
+        }
     }
 
     private static void tickBarrageZones(ServerPlayer player, ServerLevel level, long gameTime) {
@@ -241,7 +335,9 @@ public final class ArcherSkills {
                 continue;
             }
             if (!zone.dimension().equals(level.dimension())) continue;
-            if ((zone.endTick() - gameTime) % zone.intervalTicks() != 0) continue;
+            long elapsedTicks = gameTime - (zone.endTick() - BARRAGE_RAIN_DURATION_TICKS);
+            if (elapsedTicks <= 0 || elapsedTicks > BARRAGE_RAIN_DURATION_TICKS
+                    || elapsedTicks % zone.intervalTicks() != 0) continue;
 
             int volleyCount = 2;
             for (int i = 0; i < volleyCount; i++) {
@@ -252,6 +348,7 @@ public final class ArcherSkills {
                 double spawnY = zone.center().y + 11.5 + level.random.nextDouble() * 2.5;
 
                 AbstractArrow rainArrow = createMatchingArrow(level, player, zone.arrowStack(), zone.weaponStack());
+                rainArrow.addTag(BARRAGE_RAIN_ARROW_TAG);
                 rainArrow.setPos(spawnX, spawnY, spawnZ);
                 double vx = (level.random.nextDouble() - 0.5) * 0.14;
                 double vz = (level.random.nextDouble() - 0.5) * 0.14;
@@ -306,7 +403,7 @@ public final class ArcherSkills {
                 eyePos,
                 endPos,
                 searchBox,
-                e -> e instanceof LivingEntity le && le.isAlive() && e != player && !e.isAlliedTo(player),
+                e -> e instanceof LivingEntity le && AllyHelper.isHostileTarget(le, player),
                 range * range
         );
 
@@ -314,21 +411,30 @@ public final class ArcherSkills {
             player.displayClientMessage(Component.literal("No enemy in sight to Mark!"), true);
             return false;
         }
+        if (level.clip(new ClipContext(eyePos, target.getEyePosition(), ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE, player)).getType() == HitResult.Type.BLOCK) {
+            player.displayClientMessage(Component.literal("No enemy in sight to Mark!"), true);
+            return false;
+        }
 
         Vec3 toTarget = target.position().subtract(player.position());
         Vec3 horizDir = new Vec3(toTarget.x, 0.0, toTarget.z);
-        if (horizDir.lengthSqr() < 1.0E-4) {
-            horizDir = new Vec3(lookVec.x, 0.0, lookVec.z);
-        }
-        Vec3 slideVel = horizDir.normalize().scale(2.25);
-        player.setDeltaMovement(slideVel.x, 0.18, slideVel.z);
-        player.hurtMarked = true;
+        if (horizDir.lengthSqr() < 1.0E-4) horizDir = new Vec3(lookVec.x, 0.0, lookVec.z);
+        horizDir = horizDir.normalize();
+        double distanceToTarget = horizDir.dot(new Vec3(toTarget.x, 0.0, toTarget.z));
+        double targetHalfWidthAlongSlide = (Math.abs(horizDir.x) + Math.abs(horizDir.z)) * target.getBbWidth() * 0.5;
+        double slideDistance = Math.min(MARK_SLIDE_MAX_DISTANCE,
+                Math.max(2.5, distanceToTarget + targetHalfWidthAlongSlide + 3.75));
+        ACTIVE_MARK_SLIDES.put(player.getUUID(), new MarkSlideState(player, horizDir.x, horizDir.z, slideDistance, gameTime));
+        player.noPhysics = true;
+        player.setDeltaMovement(Vec3.ZERO);
         player.fallDistance = 0.0f;
 
         SkillRegistry.setUntil(MARK_IFRAME_UNTIL_TICK, player.getUUID(), gameTime, MARK_IFRAME_TICKS);
 
-        float mult = Math.min(1.50f, 1.25f + (skillLevel - 1) * 0.03f + tier.tierIndex() * 0.03f);
+        float mult = Math.min(1.40f, 1.20f + (skillLevel - 1) * 0.03f + tier.tierIndex() * 0.03f);
         MARKED_TARGETS.put(target.getUUID(), new MarkedInfo(player.getUUID(), gameTime + MARK_DURATION_TICKS, mult));
+        data.startActiveWindow(MARK, gameTime, MARK_DURATION_TICKS);
         target.addEffect(new MobEffectInstance(MobEffects.GLOWING, MARK_DURATION_TICKS, 0, false, true));
 
         PacketDistributor.sendToPlayersTrackingEntityAndSelf(player,
@@ -337,7 +443,7 @@ public final class ArcherSkills {
         level.playSound(null, player.blockPosition(), SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.8f, 1.4f);
         level.sendParticles(ParticleTypes.CRIT, target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(), 16, 0.4, 0.4, 0.4, 0.1);
         player.displayClientMessage(
-                Component.literal("Marked " + target.getName().getString() + " for 30s! (+" + Math.round((mult - 1.0f) * 100) + "% dmg)"),
+                Component.literal("Marked " + target.getName().getString() + " for 18s! (+" + Math.round((mult - 1.0f) * 100) + "% dmg)"),
                 true
         );
         return true;
@@ -374,7 +480,7 @@ public final class ArcherSkills {
         }
 
         int slowFallingAmplifier = Math.min(3, Math.max(0, tier.tierIndex()));
-        player.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, Math.max(20, windowDuration), slowFallingAmplifier, false, true));
+        player.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, Math.max(1, windowDuration), slowFallingAmplifier, false, true));
 
         SkillRegistry.MoveInput input = SkillRegistry.getLastMoveInput(player.getUUID(), 0.0f, 0.0f);
         float yawRad = (float) Math.toRadians(player.getYRot());
@@ -391,7 +497,7 @@ public final class ArcherSkills {
         }
 
         double jumpVelocity = Math.min(1.45, 0.92 + (skillLevel - 1) * 0.02 + tier.tierIndex() * 0.035);
-        player.setDeltaMovement(horiz.x, Math.max(player.getDeltaMovement().y, jumpVelocity), horiz.z);
+        player.setDeltaMovement(horiz.x, jumpVelocity, horiz.z);
         player.hurtMarked = true;
         player.fallDistance = 0.0f;
 
