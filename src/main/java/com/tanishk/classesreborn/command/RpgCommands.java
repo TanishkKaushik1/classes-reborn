@@ -24,7 +24,7 @@ public class RpgCommands {
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
 
-        dispatcher.register(Commands.literal("rpg")
+        var rpg = Commands.literal("rpg")
                 .then(Commands.literal("info")
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
@@ -91,7 +91,9 @@ public class RpgCommands {
                             PacketDistributor.sendToPlayer(player, SyncRpgDataPayload.from(data));
                             player.sendSystemMessage(Component.literal("RPG class reset. Use your Class Book!"));
                             return 1;
-                        }))
-        );
+                        }));
+
+        com.tanishk.classesreborn.dev.DevCooldownTools.registerCommand(rpg);
+        dispatcher.register(rpg);
     }
 }

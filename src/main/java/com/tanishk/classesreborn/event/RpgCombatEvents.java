@@ -5,6 +5,7 @@ import com.tanishk.classesreborn.rpg.PlayerRpgData;
 import com.tanishk.classesreborn.rpg.RpgClass;
 import com.tanishk.classesreborn.rpg.classes.archer.ArcherSkills;
 import com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills;
+import com.tanishk.classesreborn.rpg.classes.tank.TankSkills;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.ItemTags;
@@ -17,9 +18,12 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
+import net.neoforged.neoforge.event.entity.living.LivingExperienceDropEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent;
 
 public class RpgCombatEvents {
     private static final float MAX_RANGED_HIT_DAMAGE = 45.0f;
@@ -96,6 +100,8 @@ public class RpgCombatEvents {
             PlayerRpgData defenderData = PlayerRpgData.get(defender);
             SwordsmanSkills.onPlayerIncomingDamage(defender, defenderData, event);
             if (event.isCanceled()) return;
+            TankSkills.onPlayerIncomingDamage(defender, defenderData, event);
+            if (event.isCanceled()) return;
         }
 
         if (event.getSource().getEntity() instanceof ServerPlayer attacker
@@ -103,6 +109,9 @@ public class RpgCombatEvents {
             PlayerRpgData data = PlayerRpgData.get(attacker);
             if (data.getSelectedClass() == RpgClass.SWORDSMAN) {
                 SwordsmanSkills.onPlayerMeleeAttack(attacker, data, event);
+                event.setAmount(Math.min(MAX_MELEE_HIT_DAMAGE, event.getAmount()));
+            } else if (data.getSelectedClass() == RpgClass.TANK) {
+                TankSkills.onPlayerMeleeAttack(attacker, data, event);
                 event.setAmount(Math.min(MAX_MELEE_HIT_DAMAGE, event.getAmount()));
             } else if (data.getSelectedClass() == RpgClass.ARCHER) {
                 ItemStack weapon = attacker.getMainHandItem();
@@ -115,6 +124,29 @@ public class RpgCombatEvents {
                     event.setAmount(Math.min(MAX_MELEE_HIT_DAMAGE, event.getAmount() * markMult));
                 }
             }
+        }
+    }
+
+    @SubscribeEvent
+    public void onShieldBlock(LivingShieldBlockEvent event) {
+        if (event.getEntity().level().isClientSide()) return;
+        if (event.getEntity() instanceof ServerPlayer blocker) {
+            PlayerRpgData data = PlayerRpgData.get(blocker);
+            TankSkills.onShieldBlock(blocker, data, event);
+        }
+    }
+
+    @SubscribeEvent
+    public void onLivingDrops(LivingDropsEvent event) {
+        if (event.getEntity().getTags().contains(TankSkills.SHADOW_SOLDIER_TAG)) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public void onLivingXpDrop(LivingExperienceDropEvent event) {
+        if (event.getEntity().getTags().contains(TankSkills.SHADOW_SOLDIER_TAG)) {
+            event.setCanceled(true);
         }
     }
 

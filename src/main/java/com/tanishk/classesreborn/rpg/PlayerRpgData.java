@@ -387,17 +387,20 @@ public class PlayerRpgData {
     }
 
     public boolean isOnCooldown(String skillId, long currentGameTime) {
+        if (com.tanishk.classesreborn.dev.DevCooldownTools.isNoCooldownsEnabled()) return false;
         Long readyAt = skillCooldownEndTick.get(skillId);
         return readyAt != null && currentGameTime < readyAt;
     }
 
     public int getRemainingCooldownTicks(String skillId, long currentGameTime) {
+        if (com.tanishk.classesreborn.dev.DevCooldownTools.isNoCooldownsEnabled()) return 0;
         Long readyAt = skillCooldownEndTick.get(skillId);
         if (readyAt == null || currentGameTime >= readyAt) return 0;
         return (int) (readyAt - currentGameTime);
     }
 
     public void startCooldown(String skillId, long currentGameTime, int durationTicks) {
+        if (com.tanishk.classesreborn.dev.DevCooldownTools.isNoCooldownsEnabled()) return;
         skillCooldownEndTick.put(skillId, currentGameTime + Math.max(1, durationTicks));
     }
 

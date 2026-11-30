@@ -13,7 +13,9 @@
   "class.classesreborn.healer": "Healer",
   "class.classesreborn.healer.desc": "Support caster wielding a staff with boosted healing and buffs.",
 
-  "skill.classesreborn.tank_roar": "Roar (Taunt & Defense)",
+  "skill.classesreborn.tank_shield_bash": "Shield Bash (Charge & Stun)",
+  "skill.classesreborn.tank_gather": "Gather (Pull, Stun & Invincible)",
+  "skill.classesreborn.tank_minions": "Minions (Defensive Soldiers)",
   "skill.classesreborn.swordsman_surge": "Surge (1m Attack Boost)",
   "skill.classesreborn.swordsman_parry": "Parry (Deflect & Counter)",
   "skill.classesreborn.swordsman_summon_sword": "Summon Sword (4 Spirit Swords)",

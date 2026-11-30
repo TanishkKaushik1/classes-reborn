@@ -21,6 +21,8 @@ public final class ClassStatManager {
             ResourceLocation.fromNamespaceAndPath(MOD_ID, "class_movement_speed");
     private static final ResourceLocation ATTACK_DAMAGE_ID =
             ResourceLocation.fromNamespaceAndPath(MOD_ID, "class_attack_damage");
+    private static final ResourceLocation KNOCKBACK_RESISTANCE_ID =
+            ResourceLocation.fromNamespaceAndPath(MOD_ID, "class_knockback_resistance");
     private static final ResourceLocation ATTACK_SPEED_ID =
             ResourceLocation.fromNamespaceAndPath(MOD_ID, "class_attack_speed");
 
@@ -71,6 +73,8 @@ public final class ClassStatManager {
         setModifier(player, Attributes.ARMOR_TOUGHNESS, ARMOR_TOUGHNESS_ID, toughnessValue, AttributeModifier.Operation.ADD_VALUE);
         setModifier(player, Attributes.MOVEMENT_SPEED, MOVEMENT_SPEED_ID, speedValue, AttributeModifier.Operation.ADD_VALUE);
         setModifier(player, Attributes.ATTACK_DAMAGE, ATTACK_DAMAGE_ID, attackValue, AttributeModifier.Operation.ADD_VALUE);
+        double kbRes = rpgClass == RpgClass.TANK ? com.tanishk.classesreborn.rpg.classes.tank.TankClass.KNOCKBACK_RESISTANCE_BONUS : 0.0;
+        setModifier(player, Attributes.KNOCKBACK_RESISTANCE, KNOCKBACK_RESISTANCE_ID, kbRes, AttributeModifier.Operation.ADD_VALUE);
         setModifier(player, Attributes.ATTACK_SPEED, ATTACK_SPEED_ID, attackSpeedValue, AttributeModifier.Operation.ADD_VALUE);
 
         if (player.getHealth() > player.getMaxHealth()) {
@@ -129,6 +133,7 @@ public final class ClassStatManager {
         removeModifier(player, Attributes.ARMOR_TOUGHNESS, ARMOR_TOUGHNESS_ID);
         removeModifier(player, Attributes.MOVEMENT_SPEED, MOVEMENT_SPEED_ID);
         removeModifier(player, Attributes.ATTACK_DAMAGE, ATTACK_DAMAGE_ID);
+        removeModifier(player, Attributes.KNOCKBACK_RESISTANCE, KNOCKBACK_RESISTANCE_ID);
         removeModifier(player, Attributes.ATTACK_SPEED, ATTACK_SPEED_ID);
 
         if (player.getHealth() > player.getMaxHealth()) {

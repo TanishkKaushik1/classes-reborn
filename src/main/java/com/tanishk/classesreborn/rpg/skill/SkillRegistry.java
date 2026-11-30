@@ -16,7 +16,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.*;
 
 public final class SkillRegistry {
-    public static final String TANK_ROAR = TankSkills.ROAR;
+    public static final String TANK_ROAR = TankSkills.SHIELD_BASH;
     public static final String SWORDSMAN_QUICKSLASH = SwordsmanSkills.SURGE;
     public static final String ARCHER_DASH = ArcherSkills.DASH;
     public static final String ARCHER_MARK = ArcherSkills.MARK;

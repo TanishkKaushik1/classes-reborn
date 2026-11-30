@@ -2,6 +2,7 @@ package com.tanishk.classesreborn.event;
 
 import com.tanishk.classesreborn.rpg.ClassStatManager;
 import com.tanishk.classesreborn.rpg.PlayerRpgData;
+import com.tanishk.classesreborn.rpg.classes.tank.TankSkills;
 import com.tanishk.classesreborn.rpg.skill.SkillRegistry;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
@@ -19,6 +20,13 @@ public class RpgAggroEvents {
         if (!(event.getNewAboutToBeSetTarget() instanceof ServerPlayer targetPlayer)) return;
 
         long gameTime = mob.level().getGameTime();
+
+        // Tank Minions have exceptionally high aggro: redirect nearby mobs to them
+        Mob nearestMinion = TankSkills.findNearestActiveMinion(mob, 14.0);
+        if (nearestMinion != null) {
+            event.setNewAboutToBeSetTarget(nearestMinion);
+            return;
+        }
 
         // If Tank is actively taunting, only allow targeting the Tank (or non-taunted mobs)
         if (SkillRegistry.isTaunting(targetPlayer.getUUID(), gameTime)) {

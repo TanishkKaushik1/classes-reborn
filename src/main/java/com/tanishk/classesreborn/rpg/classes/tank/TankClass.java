@@ -15,6 +15,7 @@ public final class TankClass {
     public static final double RANGED_DAMAGE_MULTIPLIER = 0.75;
     public static final double HEALING_MULTIPLIER = 1.0;
     public static final double AGGRO_MULTIPLIER = 1.65;
+    public static final double KNOCKBACK_RESISTANCE_BONUS = 0.50;
 
     private TankClass() {
     }

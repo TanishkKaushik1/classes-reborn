@@ -47,7 +47,10 @@ public record CastSkillPayload(String skillId) implements CustomPacketPayload {
             if (alreadyActive) {
                 if (com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.SURGE.equals(skill.getId())
                         || com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.SUMMON_SWORD.equals(skill.getId())
-                        || com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.BERSERK.equals(skill.getId())) {
+                        || com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.BERSERK.equals(skill.getId())
+                        || com.tanishk.classesreborn.rpg.classes.tank.TankSkills.SHIELD_BASH.equals(skill.getId())
+                        || com.tanishk.classesreborn.rpg.classes.tank.TankSkills.GATHER.equals(skill.getId())
+                        || com.tanishk.classesreborn.rpg.classes.tank.TankSkills.MINIONS.equals(skill.getId())) {
                     int remActive = data.getRemainingActiveTicks(skill.getId(), gameTime);
                     serverPlayer.displayClientMessage(
                             Component.literal("Already active (" + String.format("%.1fs", remActive / 20.0f) + " left)"),
@@ -79,7 +82,10 @@ public record CastSkillPayload(String skillId) implements CustomPacketPayload {
                         && !SkillRegistry.ARCHER_LEAP.equals(skill.getId())
                         && !com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.SURGE.equals(skill.getId())
                         && !com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.SUMMON_SWORD.equals(skill.getId())
-                        && !com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.BERSERK.equals(skill.getId())) {
+                        && !com.tanishk.classesreborn.rpg.classes.swordsman.SwordsmanSkills.BERSERK.equals(skill.getId())
+                        && !com.tanishk.classesreborn.rpg.classes.tank.TankSkills.SHIELD_BASH.equals(skill.getId())
+                        && !com.tanishk.classesreborn.rpg.classes.tank.TankSkills.GATHER.equals(skill.getId())
+                        && !com.tanishk.classesreborn.rpg.classes.tank.TankSkills.MINIONS.equals(skill.getId())) {
                     int cdTicks = skill.getCooldownTicksForLevel(skillLevel);
                     if (cdTicks > 0) {
                         data.startCooldown(skill.getId(), gameTime, cdTicks);
